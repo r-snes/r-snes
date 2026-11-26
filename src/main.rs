@@ -347,10 +347,11 @@ fn gui_idle_loop(gui: &mut Gui, default_framebuffer: &ppu::rendering::RawFramebu
 fn gui_loop(
     mut rsnes_core: Option<RSnesCore>,
     config_load: Result<RSnesConfig, ConfigLoadError>,
+    config_path: Option<PathBuf>,
 
     #[cfg(feature = "plugins")] mut plugin: Option<Plugin>,
 ) -> Result<(), String> {
-    let mut gui = gui::Gui::new(config_load)?;
+    let mut gui = gui::Gui::new(config_load, config_path)?;
     const DEFAULT_FRAMEBUFFER: &ppu::rendering::RawFramebuffer =
         include_bytes!("../assets/logo_framebuffer.raw");
 
@@ -481,7 +482,7 @@ fn main() -> Result<(), String> {
         log::warn!("CLI feature disabled at compile time, CLI arguments are ignored");
     }
 
-    let config = config::read_config(cli.config_file.0);
+    let config = config::read_config(cli.config_file.0.as_ref());
     if cli.verify_config {
         match &config {
             Err(load_error) => {
@@ -519,9 +520,9 @@ fn main() -> Result<(), String> {
                 Some((_, Ok(p))) => Some(p),
                 None => None,
             };
-            gui_loop(emu, config, plugin)
+            gui_loop(emu, config, cli.config_file.0, plugin)
         },
-        _ => gui_loop(emu, config),
+        _ => gui_loop(emu, config, cli.config_file.0),
     }
 }
 
