@@ -274,7 +274,7 @@ impl GuiState {
         let mut open = self.show_rom_info
             || self.error_popup.is_some()
             || self.save_state_picker.is_some()
-            || self.warning_popup.is_some();
+            || self.warning_popup.is_some()
             || self.config_ui.is_some();
         #[cfg(feature = "plugins")]
         {
