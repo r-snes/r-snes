@@ -70,8 +70,6 @@ pub enum Coprocessor {
     SDD1,
     /// S-RTC real-time clock
     SRTC,
-    /// Other coprocessor (header code `0xE`, e.g. Super Game Boy, Satellaview)
-    Other,
     /// SPC7110 decompression chip (header code `0xF`, subtype `$00`)
     SPC7110,
     /// ST010 / ST011 (header code `0xF`, subtype `$01`)
@@ -80,6 +78,8 @@ pub enum Coprocessor {
     ST018,
     /// CX4 (header code `0xF`, subtype `$10`)
     CX4,
+    /// Other coprocessor (header code `0xE`, e.g. Super Game Boy, Satellaview)
+    Other,
     /// Custom coprocessor (header code `0xF`) with an unknown subtype at `$FFBF`
     Custom(u8),
     /// Undocumented chipset high nibble
@@ -205,11 +205,11 @@ impl fmt::Display for Coprocessor {
             Coprocessor::SA1 => write!(f, "SA1"),
             Coprocessor::SDD1 => write!(f, "SDD1"),
             Coprocessor::SRTC => write!(f, "SRTC"),
-            Coprocessor::Other => write!(f, "Other"),
             Coprocessor::SPC7110 => write!(f, "SPC7110"),
             Coprocessor::ST010 => write!(f, "ST010/ST011"),
             Coprocessor::ST018 => write!(f, "ST018"),
             Coprocessor::CX4 => write!(f, "CX4"),
+            Coprocessor::Other => write!(f, "Other"),
             Coprocessor::Custom(sub) => write!(f, "Custom (subtype ${:02X})", sub),
             Coprocessor::Unknown(code) => write!(f, "Unknown (code ${:X})", code),
         }
@@ -376,11 +376,11 @@ mod tests {
             (Coprocessor::SA1, "SA1"),
             (Coprocessor::SDD1, "SDD1"),
             (Coprocessor::SRTC, "SRTC"),
-            (Coprocessor::Other, "Other"),
             (Coprocessor::SPC7110, "SPC7110"),
             (Coprocessor::ST010, "ST010/ST011"),
             (Coprocessor::ST018, "ST018"),
             (Coprocessor::CX4, "CX4"),
+            (Coprocessor::Other, "Other"),
             (Coprocessor::Custom(0x42), "Custom (subtype $42)"),
             (Coprocessor::Unknown(0x7), "Unknown (code $7)"),
         ];
