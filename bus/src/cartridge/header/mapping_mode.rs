@@ -177,7 +177,7 @@ mod tests {
     use crate::constants::HIROM_BANK_SIZE;
 
     #[test]
-    fn detect_lorom() {
+    fn test_detect_lorom() {
         let rom = create_valid_lorom(HIROM_BANK_SIZE);
         let mode = MappingMode::detect_rom_mapping(&rom);
 
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_hirom() {
+    fn test_detect_hirom() {
         let rom = create_valid_hirom(HIROM_BANK_SIZE);
         let mode = MappingMode::detect_rom_mapping(&rom);
 
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_empty_rom() {
+    fn test_unknown_empty_rom() {
         let mut rom = vec![0; HIROM_BANK_SIZE];
         rom[HIROM_HEADER_OFFSET + HEADER_SPEED_MAP_OFFSET] = 1;
         let mode = MappingMode::detect_rom_mapping(&rom);
@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn exhirom_is_not_detected() {
+    fn test_exhirom_is_not_detected() {
         // a HiROM header that declares ExHiROM ($35)
         let mut rom = create_valid_hirom(HIROM_BANK_SIZE);
         rom[HIROM_HEADER_OFFSET + HEADER_SPEED_MAP_OFFSET] = 0x35;
@@ -256,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_sa1_rom() {
+    fn test_detect_sa1_rom() {
         let mut rom = create_valid_lorom(HIROM_BANK_SIZE);
         rom[LOROM_HEADER_OFFSET + HEADER_SPEED_MAP_OFFSET] = 0x23;
         assert_eq!(
