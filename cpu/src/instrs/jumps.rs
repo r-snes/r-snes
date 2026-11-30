@@ -6,7 +6,7 @@ use instr_metalang_procmacro::cpu_instr_no_inc_pc;
 
 // JMP absolute: jump program execution to the
 // 16-bits PC written after the opcode
-cpu_instr_no_inc_pc!(jmp_abs {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jmp_abs {
     // We need to use NoIncPC because we're assigning into PC;
     // we don't want it to increment at the end of the instruction
     meta FETCH16_IMM_INTO cpu.registers.PC;
@@ -14,7 +14,7 @@ cpu_instr_no_inc_pc!(jmp_abs {
 
 // JMP absolute long: jump program execution to the
 // 24-bits address written after PC
-cpu_instr_no_inc_pc!(jmp_absl {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jmp_absl {
     // We need to use NoIncPC because we're assigning into PC;
     // we don't want it to increment at the end of the instruction
     meta FETCH16_IMM_INTO cpu.registers.PC;
@@ -25,7 +25,7 @@ cpu_instr_no_inc_pc!(jmp_absl {
 
 // JMP absolute indirect: read a 16-bits address (call it A) right after the opcode,
 // then read the 16-bits jump address at address A in bank 0
-cpu_instr_no_inc_pc!(jmp_abs_ind {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jmp_abs_ind {
     meta FETCH16_IMM_INTO cpu.registers.PC; // use PC as a buffer
 
     cpu.addr_bus = snes_addr!(0:cpu.registers.PC); // read from the fetched addr
@@ -35,7 +35,7 @@ cpu_instr_no_inc_pc!(jmp_abs_ind {
 // JMP absolute indirect X-indexed: same as above, except we add X to the
 // absolute address (read the jump addr at A+X instead of A), and read it
 // in bank PB instead of bank 0
-cpu_instr_no_inc_pc!(jmp_abs_ind_indx {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jmp_abs_ind_indx {
     meta FETCH16_IMM_INTO cpu.registers.PC; // use PC as a buffer
 
     // artificially add an internal cycle to replicate hardware behaviour
@@ -49,7 +49,7 @@ cpu_instr_no_inc_pc!(jmp_abs_ind_indx {
 
 // JML: jump long
 // similar to JMP absolute indirect except we also read a new PB
-cpu_instr_no_inc_pc!(jml {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jml {
     meta FETCH16_IMM_INTO cpu.registers.PC; // use PC as a buffer
 
     cpu.addr_bus = snes_addr!(0:cpu.registers.PC); // read from the fetched addr
@@ -61,7 +61,7 @@ cpu_instr_no_inc_pc!(jml {
 
 // JSR absolute: jump stack relative absolute
 // same as JMP absolute, but pushes PC to the stack before jumping
-cpu_instr_no_inc_pc!(jsr_abs {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jsr_abs {
     meta FETCH16_IMM_INTO cpu.internal_data_bus;
 
     // artificial internal cycle to reproduce hardware behaviour
@@ -75,7 +75,7 @@ cpu_instr_no_inc_pc!(jsr_abs {
 
 // JSR absolute indirect X-indexed: same as JMP (a,x) but also push PC
 // cycle layout exceptionally weird: R AAL; W PC; R AAH; I; R PC
-cpu_instr_no_inc_pc!(jsr_abs_ind_xind {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jsr_abs_ind_xind {
     meta FETCH8_IMM_INTO *cpu.internal_data_bus.lo_mut();
 
     // adjust pushed PC to next opcode - 1
@@ -101,7 +101,7 @@ cpu_instr_no_inc_pc!(jsr_abs_ind_xind {
 // JSL: jump stack relative long
 // same as JSR abs, but also read/write PB
 // cycle layout is a bit weird: R PC; W PB; I; R PB; W PC
-cpu_instr_no_inc_pc!(jsl {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::jsl {
     meta FETCH16_IMM_INTO cpu.internal_data_bus;
     meta PUSHN8 cpu.registers.PB;
 
@@ -116,7 +116,7 @@ cpu_instr_no_inc_pc!(jsl {
 
 // RTS: return from subroutine (return from a JSR).
 // reads PC from the stack and jumps to that address
-cpu_instr_no_inc_pc!(rts {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::rts {
     // RTS spends two internal cycles doing nothing
     meta END_CYCLE Internal;
     meta END_CYCLE Internal;
@@ -131,7 +131,7 @@ cpu_instr_no_inc_pc!(rts {
 
 // RTL: return from subroutine long (return from a JSL).
 // reads PC and PB from the stack and jumps to that address
-cpu_instr_no_inc_pc!(rtl {
+cpu_instr_no_inc_pc!(cpu::instrs::jumps::rtl {
     // RTL spends two internal cycles doing nothing
     meta END_CYCLE Internal;
     meta END_CYCLE Internal;

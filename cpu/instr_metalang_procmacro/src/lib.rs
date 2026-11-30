@@ -2,12 +2,22 @@
 //! to implement the R-SNES CPU
 
 mod parser;
+mod helpers;
+
+use std::fs::OpenOptions;
+
 use parser::{Cycle, Instr, InstrBody, VarWidth};
 
-use proc_macro2::{Ident, TokenStream};
+use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, format_ident, quote};
 
-fn gen_cycle_functions(name: &Ident, instr_body: InstrBody) -> TokenStream {
+use crate::helpers::ModulePath;
+
+fn gen_cycle_functions(
+    name: &Ident,
+    instr_body: InstrBody,
+    mut module_path: ModulePath,
+) -> TokenStream {
     let cycles = &instr_body.cycles;
     let post_instr = &instr_body.post_instr;
 
@@ -46,13 +56,17 @@ fn gen_cycle_functions(name: &Ident, instr_body: InstrBody) -> TokenStream {
                 ),
             };
 
-            quote! {
+            module_path.segments.push(func_name.clone());
+            let ret = quote! {
+                register_cpu_cycle!(#module_path);
                 pub(crate) fn #func_name(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, InstrCycle) {
                     #body
 
                     (#cyc_type, InstrCycle(#next_func_name))
                 }
-            }
+            };
+            let _ = module_path.segments.pop();
+            ret
         })
         .collect::<TokenStream>()
 }
@@ -63,16 +77,27 @@ fn gen_cycle_functions(name: &Ident, instr_body: InstrBody) -> TokenStream {
 /// have more utilities built around them, which makes unit-testing easier,
 /// among many other things.
 pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
-    let Instr { name, body } = match parser::Instr::parse(input, inc_pc) {
+    let Instr {
+        name,
+        module_path,
+        body,
+    } = match parser::Instr::parse(input, inc_pc) {
         Ok(instr) => instr,
         Err(msg) => panic!("{}", msg),
     };
+    let mod_path_lit = module_path.to_str_literal();
 
     let cycle_funcs = match body {
-        VarWidth::ConstWidth(instr_body) => gen_cycle_functions(&name, instr_body),
+        VarWidth::ConstWidth(instr_body) => gen_cycle_functions(&name, instr_body, module_path),
         VarWidth::VarWidth { short, long, data } => {
-            let cyc_funcs8 = gen_cycle_functions(&name, short);
-            let cyc_funcs16 = gen_cycle_functions(&name, long);
+            let mut mod_path8 = module_path.clone();
+            let mut mod_path16 = module_path;
+
+            mod_path8.segments.push(Ident::new("_8", Span::call_site()));
+            mod_path16.segments.push(Ident::new("_16", Span::call_site()));
+
+            let cyc_funcs8 = gen_cycle_functions(&name, short, mod_path8);
+            let cyc_funcs16 = gen_cycle_functions(&name, long, mod_path16);
             let condition = data;
 
             let first_cyc_name = format_ident!("{}_cyc1", name);
@@ -107,12 +132,39 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
     quote! {
         pub(crate) use #name::*;
         pub(crate) mod #name {
+            const _: () = assert!(module_path!().eq_ignore_ascii_case(#mod_path_lit));
             use super::*;
             use crate::instrs::prelude::*;
 
             #cycle_funcs
         }
     }
+}
+
+/// Explicitly registers a CPU cycle function to be included in the CPU cycle registry
+#[proc_macro]
+pub fn register_cpu_cycle(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    use proc_macro2::TokenStream;
+    use std::fs::OpenOptions;
+    use std::io::{Seek, SeekFrom, Write};
+
+    let input: TokenStream = input.into();
+
+    let mut it = input.into_iter();
+    let (module_path, next) = ModulePath::from_tokens(&mut it).unwrap();
+
+    let module_path_str = module_path.to_string();
+    // let module_path = module_path_str.parse::<TokenStream>().unwrap();
+    let variant_name = module_path_str.replace("::", "_");
+
+    let mut def_file = OpenOptions::new().write(true).open(std::env::var("CPU_CYCLE_ENUM_FILE").unwrap()).unwrap();
+
+    def_file.lock().expect("lock");
+    def_file.seek(SeekFrom::End(-2)).expect("seek");
+
+    def_file.write(format!("{variant_name},\n}}\n").as_bytes()).expect("write");
+
+    Default::default()
 }
 
 /// The main proc macro of this crate.

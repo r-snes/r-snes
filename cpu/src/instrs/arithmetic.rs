@@ -39,7 +39,7 @@ pub(crate) mod DUP1_name {
             [sr]        [SET_ADDRMODE_STACKREL];
             [sry]       [SET_ADDRMODE_STACKREL_INDY];
         ]
-        cpu_instr!(DUP2_name {
+        cpu_instr!(cpu::instrs::arithmetic::DUP1_name::DUP2_name {
             meta SET_OP_SIZE AccMem;
             meta DUP2_addrmode;
 
@@ -66,7 +66,7 @@ duplicate! {
         [cpy_abs]   [Y]     [SET_ADDRMODE_ABS];
         [cpy_d]     [Y]     [SET_ADDRMODE_DIRECT];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::arithmetic::DUP_name {
         meta SET_OP_SIZE Index;
         meta DUP_addrmode;
 
@@ -91,7 +91,7 @@ duplicate! {
         [bit_absx]  [bit]       [SET_ADDRMODE_ABSX];
         [bit_imm]   [bit_imm]   [SET_ADDRMODE_IMM];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::arithmetic::DUP_name {
             meta SET_OP_SIZE AccMem;
             meta DUP_addrmode;
 
@@ -148,7 +148,7 @@ duplicate! {
         [trb_abs]   [trb]      [SET_ADDRMODE_ABS]       [_a, ];
         [trb_d]     [trb]      [SET_ADDRMODE_DIRECT]    [_a, ];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::arithmetic::DUP_name {
         meta SET_OP_SIZE AccMem;
         meta DUP_addrmode;
 
@@ -195,7 +195,7 @@ duplicate! {
         [dex]       [dec]       [X]         [Index];
         [dey]       [dec]       [Y]         [Index];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::arithmetic::DUP_name {
         meta SET_OP_SIZE DUP_opsize;
         meta LET_VARWIDTH_MUT reg = cpu.registers.DUP_reg;
 

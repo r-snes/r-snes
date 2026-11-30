@@ -6,7 +6,7 @@ use duplicate::duplicate;
 use instr_metalang_procmacro::{cpu_instr, cpu_instr_no_inc_pc};
 
 // `NOP`: "no-op" (no operation). Literally does nothing
-cpu_instr!(nop {
+cpu_instr!(cpu::instrs::uncategorised::nop {
     meta END_CYCLE Internal;
 });
 
@@ -14,14 +14,14 @@ cpu_instr!(nop {
 // Actually takes the same number of cycles as a NOP, but with
 // a read cycle instead of an internal cycle.
 // The read is immediate, making the instruction two bytes long
-cpu_instr!(wdm {
+cpu_instr!(cpu::instrs::uncategorised::wdm {
     meta FETCH8_IMM;
 });
 
 // `XCE`: eXchange Carry and Emulation
 // Swaps the carry bit with the emulation bit.
 // This is the only instruction which can toggle emulation on and off
-cpu_instr!(xce {
+cpu_instr!(cpu::instrs::uncategorised::xce {
     std::mem::swap(&mut cpu.registers.P.C, &mut cpu.registers.E);
 
     // switching to (or already in) emulation mode
@@ -37,7 +37,7 @@ cpu_instr!(xce {
 });
 
 // REset P: resets (clears) flags of the P register
-cpu_instr!(rep {
+cpu_instr!(cpu::instrs::uncategorised::rep {
     meta FETCH8_IMM;
 
     let mut p: u8 = cpu.registers.P.into();
@@ -55,7 +55,7 @@ cpu_instr!(rep {
 });
 
 // SEt P: sets flags of the P register
-cpu_instr!(sep {
+cpu_instr!(cpu::instrs::uncategorised::sep {
     meta FETCH8_IMM;
 
     let mut p: u8 = cpu.registers.P.into();
@@ -75,7 +75,7 @@ cpu_instr!(sep {
 // eXchange B A: swaps the A and B accumulators
 // (the high byte of the accumulator is also referred to as B,
 // in which case the name A refers to the low byte)
-cpu_instr!(xba {
+cpu_instr!(cpu::instrs::uncategorised::xba {
     meta END_CYCLE Internal;
 
     cpu.registers.A = cpu.registers.A.swap_bytes();
@@ -108,7 +108,7 @@ duplicate! {
         [mvn]       [wrapping_add];
         [mvp]       [wrapping_sub];
     ]
-    cpu_instr_no_inc_pc!(DUP_name {
+    cpu_instr_no_inc_pc!(cpu::instrs::uncategorised::DUP_name {
         meta FETCH8_IMM_INTO cpu.registers.DB; // fetch destination bank
         meta FETCH8_IMM_INTO cpu.addr_bus.bank; // fetch source bank
 

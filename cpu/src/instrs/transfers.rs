@@ -18,7 +18,7 @@ duplicate! {
         [txs]       [X];
         [tcs]       [A];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::transfers::DUP_name {
         if cpu.registers.E {
             *cpu.registers.S.lo_mut() = *cpu.registers.DUP_src.lo();
         } else {
@@ -42,7 +42,7 @@ duplicate! {
         [tya]       [Y]         [A]         [AccMem];
         [tyx]       [Y]         [X]         [Index];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::transfers::DUP_name {
         meta SET_OP_SIZE DUP_size;
 
         meta LET_VARWIDTH_MUT dest = cpu.registers.DUP_dest;
@@ -64,7 +64,7 @@ duplicate! {
         [tdc]       [D]         [A];
         [tsc]       [S]         [A];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::transfers::DUP_name {
         cpu.registers.DUP_dest = cpu.registers.DUP_src;
         algorithms::set_nz(cpu.registers.DUP_dest, &mut cpu.registers.P);
 

@@ -9,7 +9,7 @@ duplicate! {
         [phx]       [X]         [Index];
         [phy]       [Y]         [Index];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::stack::DUP_name {
         meta SET_OP_SIZE DUP_size;
 
         meta END_CYCLE Internal;
@@ -26,7 +26,7 @@ duplicate! {
         [plx]       [X]         [Index];
         [ply]       [Y]         [Index];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::stack::DUP_name {
         meta SET_OP_SIZE DUP_size;
 
         meta END_CYCLE Internal;
@@ -38,13 +38,13 @@ duplicate! {
 }
 
 // Push P register
-cpu_instr!(php {
+cpu_instr!(cpu::instrs::stack::php {
     meta END_CYCLE Internal;
     meta PUSH8 cpu.registers.P.into();
 });
 
 // Push D register
-cpu_instr!(phd {
+cpu_instr!(cpu::instrs::stack::phd {
     meta END_CYCLE Internal;
     meta PUSHN16 cpu.registers.D;
 });
@@ -56,14 +56,14 @@ duplicate! {
         [phb]       [DB];
         [phk]       [PB];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::stack::DUP_name {
         meta END_CYCLE Internal;
         meta PUSHN8 cpu.registers.DUP_reg;
     });
 }
 
 // Pull DB register
-cpu_instr!(plb {
+cpu_instr!(cpu::instrs::stack::plb {
     meta END_CYCLE Internal;
     meta END_CYCLE Internal;
 
@@ -72,7 +72,7 @@ cpu_instr!(plb {
 });
 
 // Pull D register
-cpu_instr!(pld {
+cpu_instr!(cpu::instrs::stack::pld {
     meta END_CYCLE Internal;
     meta END_CYCLE Internal;
 
@@ -81,7 +81,7 @@ cpu_instr!(pld {
 });
 
 // Pull P register
-cpu_instr!(plp {
+cpu_instr!(cpu::instrs::stack::plp {
     meta END_CYCLE Internal;
     meta END_CYCLE Internal;
 
@@ -100,13 +100,13 @@ cpu_instr!(plp {
 });
 
 // Push effective address: reads an immediate 16 bit operand and pushes it
-cpu_instr!(pea {
+cpu_instr!(cpu::instrs::stack::pea {
     meta FETCH16_IMM_INTO cpu.internal_data_bus;
     meta PUSHN16 cpu.internal_data_bus;
 });
 
 // Push effective relative address: push an address relative to PC
-cpu_instr!(per {
+cpu_instr!(cpu::instrs::stack::per {
     meta FETCH16_IMM_INTO cpu.internal_data_bus;
 
     cpu.internal_data_bus = cpu.registers.PC
@@ -119,7 +119,7 @@ cpu_instr!(per {
 });
 
 // Push effective indirect address: push a 16-bit direct operand
-cpu_instr!(pei {
+cpu_instr!(cpu::instrs::stack::pei {
     meta SET_ADDRMODE_DIRECT;
 
     meta FETCH16_INTO cpu.internal_data_bus;

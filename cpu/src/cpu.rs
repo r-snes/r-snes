@@ -250,7 +250,9 @@ impl CPU {
     }
 }
 
-cpu_instr_no_inc_pc!(reset {
+const _: () = assert!(stringify!(cpu::cpu).eq_ignore_ascii_case(module_path!()));
+
+cpu_instr_no_inc_pc!(cpu::cpu::reset {
     meta NO_IRQB; // don't allow IRQ mid-reset
 
     cpu.registers.DB = 0;

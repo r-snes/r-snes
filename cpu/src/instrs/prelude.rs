@@ -6,5 +6,6 @@
 
 pub(crate) use crate::cpu::{CPU, CycleResult, CycleResult::*};
 pub(crate) use crate::instrs::instr_tab::{InstrCycle, opcode_fetch};
+pub(crate) use instr_metalang_procmacro::register_cpu_cycle;
 pub(crate) use common::snes_address::{SnesAddress, snes_addr};
 pub(crate) use common::u16_split::*;

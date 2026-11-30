@@ -3,43 +3,43 @@
 use instr_metalang_procmacro::cpu_instr;
 
 // `CLV`: clear overflow flag
-cpu_instr!(clv {
+cpu_instr!(cpu::instrs::flags::clv {
     cpu.registers.P.V = false;
     meta END_CYCLE Internal;
 });
 
 // `CLC`: clear carry flag
-cpu_instr!(clc {
+cpu_instr!(cpu::instrs::flags::clc {
     cpu.registers.P.C = false;
     meta END_CYCLE Internal;
 });
 
 // `CLI`: clear Interrupt Disable bit
-cpu_instr!(cli {
+cpu_instr!(cpu::instrs::flags::cli {
     cpu.registers.P.I = false;
     meta END_CYCLE Internal;
 });
 
 // `CLD`: clear decimal flag
-cpu_instr!(cld {
+cpu_instr!(cpu::instrs::flags::cld {
     cpu.registers.P.D = false;
     meta END_CYCLE Internal;
 });
 
 // `SEC`: SEt Carry flag
-cpu_instr!(sec {
+cpu_instr!(cpu::instrs::flags::sec {
     cpu.registers.P.C = true;
     meta END_CYCLE Internal;
 });
 
 // `SEI`: SEt Interrupt disable bit
-cpu_instr!(sei {
+cpu_instr!(cpu::instrs::flags::sei {
     cpu.registers.P.I = true;
     meta END_CYCLE Internal;
 });
 
 // `SED`: SEt Decimal flag
-cpu_instr!(sed {
+cpu_instr!(cpu::instrs::flags::sed {
     cpu.registers.P.D = true;
     meta END_CYCLE Internal;
 });

@@ -7,7 +7,7 @@ duplicate! {
         [brk]       [brk_cyc3]  [0xFFFE]        [0xFFE6];
         [cop]       [cop_cyc3]  [0xFFF4]        [0xFFE4];
     ]
-    cpu_instr_no_inc_pc!(DUP_name {
+    cpu_instr_no_inc_pc!(cpu::instrs::interrupts::DUP_name {
         meta FETCH8_IMM; // ignored imm read
 
         if cpu.registers.E {
@@ -38,7 +38,7 @@ duplicate! {
         [nmi]       [nmi_cyc2]  [0xFFFA]        [0xFFEA];
         [irq]       [irq_cyc2]  [0xFFFE]        [0xFFEE];
     ]
-    cpu_instr_no_inc_pc!(DUP_name {
+    cpu_instr_no_inc_pc!(cpu::instrs::interrupts::DUP_name {
         meta NO_IRQB;
 
         cpu.state = crate::cpu::CPUState::Running;
@@ -66,7 +66,7 @@ duplicate! {
     });
 }
 
-cpu_instr_no_inc_pc!(rti {
+cpu_instr_no_inc_pc!(cpu::instrs::interrupts::rti {
     meta END_CYCLE Internal;
     meta END_CYCLE Internal;
 

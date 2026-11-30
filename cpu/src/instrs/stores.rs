@@ -36,7 +36,7 @@ duplicate! {
         [stz_d]     [0]                 [AccMem]    [SET_ADDRMODE_DIRECT];
         [stz_dx]    [0]                 [AccMem]    [SET_ADDRMODE_DIRECTX];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::stores::DUP_name {
         meta SET_OP_SIZE DUP_opsize;
 
         meta DUP_addrmode;

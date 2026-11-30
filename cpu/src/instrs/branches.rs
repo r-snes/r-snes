@@ -14,7 +14,7 @@ duplicate! {
         [bvc]       [!cpu.registers.P.V]    []; // Branch if oVerflow Clear
         [bra]       [true]                  [#[expect(clippy::nonminimal_bool, reason = "false positive for BRA")]]; // BRanch Always
     ]
-    cpu_instr_no_inc_pc!(DUP_name {
+    cpu_instr_no_inc_pc!(cpu::instrs::branches::DUP_name {
         meta FETCH8_IMM;
 
         // manually inc PC to where it would be for the next opcode
@@ -37,7 +37,7 @@ duplicate! {
 }
 
 // BRanch Long (unconditionally)
-cpu_instr_no_inc_pc!(brl {
+cpu_instr_no_inc_pc!(cpu::instrs::branches::brl {
     meta FETCH16_IMM_INTO cpu.internal_data_bus;
 
     // manually inc PC to where it would be for the next opcode

@@ -32,7 +32,7 @@ duplicate! {
         [lda_sr]    [A]         [AccMem]    [SET_ADDRMODE_STACKREL];
         [lda_sry]   [A]         [AccMem]    [SET_ADDRMODE_STACKREL_INDY];
     ]
-    cpu_instr!(DUP_name {
+    cpu_instr!(cpu::instrs::loads::DUP_name {
         meta SET_OP_SIZE DUP_opsize;
 
         meta DUP_addrmode;

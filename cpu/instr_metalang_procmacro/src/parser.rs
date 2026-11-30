@@ -3,6 +3,8 @@ use proc_macro2::{self as pm2, Delimiter, Group};
 use quote::{TokenStreamExt, quote};
 use std::ops::AddAssign;
 
+use crate::helpers::{ModulePath, ModulePathError};
+
 #[derive(Eq, PartialEq, Copy, Clone, Debug)]
 pub(crate) enum OpSize {
     /// Constant operand size
@@ -1135,36 +1137,35 @@ pub(crate) struct Instr {
     /// Name of the instruction (e.g. clv, inx, ldx_imm, jmp_abs)
     pub name: Ident,
 
+    /// Module path leading to the instruction
+    pub module_path: ModulePath,
+
     /// Body of the instruction, including potential post-instr code,
     /// and 16-/8-bit disjunction
     pub body: VarWidth<InstrBody, TokenStream>,
 }
 
 impl Instr {
-    fn new(name: Ident) -> Self {
-        Self {
-            name,
-            body: VarWidth::default(),
-        }
-    }
-
     pub fn parse(stream: TokenStream, inc_pc: bool) -> Result<Self, &'static str> {
+        let mut it = stream.into_iter();
+        let (module_path, group) = ModulePath::from_tokens(&mut it).map_err(ModulePathError::desc)?;
+        let name = module_path.segments.last().unwrap().clone();
+        let Some(TokenTree::Group(body)) = group else {
+            return Err("missing group after module path");
+        };
+        if it.next().is_some() {
+            return Err("Unexpected token after the instruction body");
+        }
+
+        let mut ret = Self {
+            name,
+            module_path,
+            body: Default::default(),
+        };
         let mut pstate = ParserState {
             inc_pc,
             ..Default::default()
         };
-        let mut it = stream.into_iter();
-        let Some(TokenTree::Ident(name)) = it.next() else {
-            Err("Expecting the instruction name")?
-        };
-        let Some(TokenTree::Group(body)) = it.next() else {
-            Err("Expecting the instruction body")?
-        };
-        if it.next().is_some() {
-            Err("Unexpected token after the instruction body")?
-        }
-
-        let mut ret = Self::new(name);
         ret.body += InstrBody::parse(body.stream(), &mut pstate)?;
 
         // Set PC to point at the next opcode
