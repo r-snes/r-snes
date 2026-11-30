@@ -12,7 +12,6 @@ use crate::bus::AccessSpeed;
 use crate::cartridge::coprocessor::{CartridgeMemory, CoprocessorChip};
 use crate::cartridge::error::RomError;
 use crate::cartridge::header::RomHeader;
-use crate::cartridge::header::cartridge_hardware::Coprocessor;
 use crate::cartridge::header::mapping_mode::MappingMode;
 use crate::cartridge::sram::Sram;
 use crate::constants::{BANK_SIZE, COPIER_HEADER_SIZE, LOROM_BANK_SIZE};
@@ -221,26 +220,20 @@ impl Cartridge {
 }
 
 impl Cartridge {
-    /// Coprocessor declared in the header that has no emulated chip, if any
+    /// "Unsupported coprocessor" warning to show to the user, when the header
+    /// declares a coprocessor that has no emulated chip
     ///
-    /// A ROM in this case still runs, but every access to the chip
-    /// falls through to the ROM / S-RAM / open bus.
-    pub fn missing_coprocessor(&self) -> Option<Coprocessor> {
-        match self.chip {
-            Some(_) => None,
-            None => self.header.hardware.coprocessor,
-        }
-    }
-
-    /// "Unsupported coprocessor" warning to show to the user, when the ROM
-    /// needs a coprocessor that is not emulated
+    /// The ROM still runs, but every access to the chip falls through to the
+    /// ROM / S-RAM / open bus.
     pub fn chip_warning(&self) -> Option<String> {
-        self.missing_coprocessor().map(|chip| {
-            format!(
-                "This ROM needs the {chip} coprocessor, which is not emulated yet. \
-                 It may not run correctly."
-            )
-        })
+        if self.chip.is_some() {
+            return None;
+        }
+        let chip = self.header.hardware.coprocessor?;
+        Some(format!(
+            "This ROM needs the {chip} coprocessor, which is not emulated yet. \
+             It may not run correctly."
+        ))
     }
 
     /// Caveat about how the coprocessor is emulated, to show to the user, if any
@@ -890,23 +883,21 @@ mod tests {
     }
 
     #[test]
-    fn test_no_coprocessor_means_nothing_missing() {
+    fn test_no_coprocessor_means_no_warning() {
         let cartridge = lorom_with_sram(0x03);
         assert!(cartridge.chip.is_none());
-        assert_eq!(cartridge.missing_coprocessor(), None);
         assert_eq!(cartridge.chip_warning(), None);
         assert_eq!(cartridge.chip_note(), None);
     }
 
     #[test]
-    fn test_unemulated_coprocessor_is_reported_missing() {
+    fn test_unemulated_coprocessor_gets_a_warning() {
         let mut data = create_valid_lorom(0x10000);
         data[LOROM_HEADER_OFFSET + HEADER_ROM_HARDWARE_OFFSET] = 0x13; // GSU (Super FX)
         let (path, _dir) = create_temp_rom(&data);
         let cartridge = Cartridge::load_from_file(path).unwrap();
 
         assert!(cartridge.chip.is_none());
-        assert_eq!(cartridge.missing_coprocessor(), Some(Coprocessor::GSU));
         let warning = cartridge.chip_warning().unwrap();
         assert!(
             warning.contains("GSU") && warning.contains("not emulated"),
@@ -924,7 +915,6 @@ mod tests {
 
         assert!(cartridge.chip.is_some());
         assert_eq!(cartridge.chip_warning(), None);
-        assert_eq!(cartridge.missing_coprocessor(), None);
 
         // sprite 2 of the $1C00 table, through the chip
         cartridge.just_write(snes_addr!(0x00:0x7FF5), 0x00);
