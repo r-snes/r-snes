@@ -23,6 +23,8 @@ pub struct TestChip {
     pub cycles: Rc<Cell<u64>>,
     /// Number of stepped cycles after which the IRQ line is asserted
     pub irq_after: u64,
+    /// Note returned by `CoprocessorChip::note`
+    pub note: Option<String>,
 }
 
 #[cfg(not(tarpaulin_include))]
@@ -40,6 +42,7 @@ impl TestChip {
                 reg: 0,
                 cycles: cycles.clone(),
                 irq_after,
+                note: None,
             },
             cycles,
         )
@@ -87,6 +90,10 @@ impl CoprocessorChip for TestChip {
 
     fn irq(&self) -> bool {
         self.cycles.get() >= self.irq_after
+    }
+
+    fn note(&self) -> Option<String> {
+        self.note.clone()
     }
 
     fn reset(&mut self) {

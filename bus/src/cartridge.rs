@@ -9,7 +9,7 @@ pub mod sram;
 pub mod test_rom;
 
 use crate::bus::AccessSpeed;
-use crate::cartridge::coprocessor::{CartridgeMemory, ChipSetup, CoprocessorChip};
+use crate::cartridge::coprocessor::{CartridgeMemory, CoprocessorChip};
 use crate::cartridge::error::RomError;
 use crate::cartridge::header::RomHeader;
 use crate::cartridge::header::cartridge_hardware::Coprocessor;
@@ -47,12 +47,6 @@ pub struct Cartridge {
     pub sram: Sram,
     /// Emulated coprocessor, `None` if the board has none or it cannot run
     pub chip: Option<Box<dyn CoprocessorChip>>,
-    /// Set when the ROM needs a coprocessor that is not emulated: the
-    /// "unsupported coprocessor" warning to show to the user
-    pub chip_warning: Option<String>,
-    /// Caveat about how the coprocessor is emulated, if any (less serious
-    /// than a warning, e.g. approximate emulation)
-    pub chip_note: Option<String>,
 }
 
 /// Which chip on the cartridge board responds to a given address.
@@ -104,19 +98,11 @@ impl Cartridge {
             return Err(RomError::IncorrectMapping);
         }
 
-        let (chip, chip_warning, chip_note) = match coprocessor::create(&header) {
-            ChipSetup::NoChip => (None, None, None),
-            ChipSetup::Ready { chip, note } => (Some(chip), None, note),
-            ChipSetup::Unsupported(warning) => (None, Some(warning), None),
-        };
-
         Ok(Cartridge {
             rom: rom_data,
             map: map_mode,
             sram: Sram::new(&header),
-            chip,
-            chip_warning,
-            chip_note,
+            chip: coprocessor::create(&header),
             header,
         })
     }
@@ -244,6 +230,22 @@ impl Cartridge {
             Some(_) => None,
             None => self.header.hardware.coprocessor,
         }
+    }
+
+    /// "Unsupported coprocessor" warning to show to the user, when the ROM
+    /// needs a coprocessor that is not emulated
+    pub fn chip_warning(&self) -> Option<String> {
+        self.missing_coprocessor().map(|chip| {
+            format!(
+                "This ROM needs the {chip} coprocessor, which is not emulated yet. \
+                 It may not run correctly."
+            )
+        })
+    }
+
+    /// Caveat about how the coprocessor is emulated, to show to the user, if any
+    pub fn chip_note(&self) -> Option<String> {
+        self.chip.as_ref()?.note()
     }
 
     /// Lets the coprocessor answer a read, `None` if there is no chip or it does not respond
@@ -892,8 +894,8 @@ mod tests {
         let cartridge = lorom_with_sram(0x03);
         assert!(cartridge.chip.is_none());
         assert_eq!(cartridge.missing_coprocessor(), None);
-        assert_eq!(cartridge.chip_warning, None);
-        assert_eq!(cartridge.chip_note, None);
+        assert_eq!(cartridge.chip_warning(), None);
+        assert_eq!(cartridge.chip_note(), None);
     }
 
     #[test]
@@ -905,7 +907,7 @@ mod tests {
 
         assert!(cartridge.chip.is_none());
         assert_eq!(cartridge.missing_coprocessor(), Some(Coprocessor::GSU));
-        let warning = cartridge.chip_warning.unwrap();
+        let warning = cartridge.chip_warning().unwrap();
         assert!(
             warning.contains("GSU") && warning.contains("not emulated"),
             "{warning}"
@@ -921,7 +923,7 @@ mod tests {
         let mut cartridge = Cartridge::load_from_file(path).unwrap();
 
         assert!(cartridge.chip.is_some());
-        assert_eq!(cartridge.chip_warning, None);
+        assert_eq!(cartridge.chip_warning(), None);
         assert_eq!(cartridge.missing_coprocessor(), None);
 
         // sprite 2 of the $1C00 table, through the chip
@@ -975,6 +977,17 @@ mod tests {
         cartridge.reset_chip();
         assert!(!cartridge.chip_irq());
         assert_eq!(cycles.get(), 0);
+    }
+
+    #[test]
+    fn test_chip_note_comes_from_the_chip() {
+        let mut cartridge = lorom_with_sram(0x03);
+        let (mut chip, _) = TestChip::new(u64::MAX);
+        chip.note = Some("approximate".to_owned());
+        cartridge.chip = Some(Box::new(chip));
+
+        assert_eq!(cartridge.chip_note().as_deref(), Some("approximate"));
+        assert_eq!(cartridge.chip_warning(), None);
     }
 
     #[test]

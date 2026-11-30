@@ -59,40 +59,22 @@ pub trait CoprocessorChip {
 
     /// Resets the chip, called when the console is reset
     fn reset(&mut self) {}
-}
 
-/// Result of setting up the coprocessor declared in the ROM header
-pub enum ChipSetup {
-    /// The cartridge has no coprocessor
-    NoChip,
-    /// The coprocessor is emulated and ready
-    Ready {
-        /// The emulated chip
-        chip: Box<dyn CoprocessorChip>,
-        /// Caveat about how it is emulated, for the user (e.g. approximate emulation)
-        note: Option<String>,
-    },
-    /// The coprocessor is not emulated: the message explains it to the user
-    Unsupported(String),
-}
-
-/// Sets up the emulated chip for the coprocessor declared in the ROM header
-pub fn create(header: &RomHeader) -> ChipSetup {
-    match header.hardware.coprocessor {
-        None => ChipSetup::NoChip,
-        // One arm per emulated chip
-        Some(Coprocessor::OBC1) => ChipSetup::Ready {
-            chip: Box::new(obc1::Obc1::new()),
-            note: None,
-        },
-        Some(chip) => ChipSetup::Unsupported(unsupported_message(chip)),
+    /// Caveat about how this chip is emulated, to show to the user
+    /// (e.g. an approximate emulation), `None` if there is nothing to say
+    fn note(&self) -> Option<String> {
+        None
     }
 }
 
-/// Message shown when a ROM needs a coprocessor that is not emulated
-pub fn unsupported_message(chip: Coprocessor) -> String {
-    format!(
-        "This ROM needs the {chip} coprocessor, which is not emulated yet. \
-         It may not run correctly."
-    )
+/// Creates the emulated chip for the coprocessor declared in the ROM header
+///
+/// Returns `None` when the cartridge has no coprocessor, or when its
+/// coprocessor is not emulated yet (see `Cartridge::chip_warning`).
+pub fn create(header: &RomHeader) -> Option<Box<dyn CoprocessorChip>> {
+    match header.hardware.coprocessor? {
+        // One arm per emulated chip
+        Coprocessor::OBC1 => Some(Box::new(obc1::Obc1::new())),
+        _not_emulated => None,
+    }
 }

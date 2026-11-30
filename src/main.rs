@@ -58,8 +58,8 @@ fn gui_emu_loop(
     gui.close_overlays();
 
     // A ROM needing an unsupported coprocessor still runs, but warn the user.
-    if let Some(warning) = &rsnes.bus.cart.chip_warning {
-        gui.pass_warning(warning.clone());
+    if let Some(warning) = rsnes.bus.cart.chip_warning() {
+        gui.pass_warning(warning);
     }
 
     // Snapshot the ROM header once — it never changes while the ROM is loaded,
