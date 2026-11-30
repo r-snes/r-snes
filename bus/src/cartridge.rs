@@ -238,7 +238,10 @@ impl Cartridge {
 
     /// Caveat about how the coprocessor is emulated, to show to the user, if any
     pub fn chip_note(&self) -> Option<String> {
-        self.chip.as_ref()?.note()
+        let Some(chip) = &self.chip else {
+            return None;
+        };
+        chip.note()
     }
 
     /// Lets the coprocessor answer a read, `None` if there is no chip or it does not respond
@@ -246,48 +249,52 @@ impl Cartridge {
     /// The bus calls this directly for the I/O range (`$2000-$5FFF`), where
     /// some chips have their registers; `Cartridge::read` calls it for the rest.
     pub fn chip_read(&mut self, addr: SnesAddress) -> Option<(u8, AccessSpeed)> {
-        let chip = self.chip.as_mut()?;
-        chip.read(
-            addr,
-            CartridgeMemory {
-                rom: &self.rom,
-                sram: &mut self.sram,
-                map: self.map,
-            },
-        )
+        let Some(chip) = &mut self.chip else {
+            return None;
+        };
+        let mem = CartridgeMemory {
+            rom: &self.rom,
+            sram: &mut self.sram,
+            map: self.map,
+        };
+        chip.read(addr, mem)
     }
 
     /// Lets the coprocessor answer a write, `None` if there is no chip or it does not respond
     pub fn chip_write(&mut self, addr: SnesAddress, value: u8) -> Option<AccessSpeed> {
-        let chip = self.chip.as_mut()?;
-        chip.write(
-            addr,
-            value,
-            CartridgeMemory {
-                rom: &self.rom,
-                sram: &mut self.sram,
-                map: self.map,
-            },
-        )
+        let Some(chip) = &mut self.chip else {
+            return None;
+        };
+        let mem = CartridgeMemory {
+            rom: &self.rom,
+            sram: &mut self.sram,
+            map: self.map,
+        };
+        chip.write(addr, value, mem)
     }
 
     /// Advances the coprocessor (if any) by `master_cycles` master clock cycles
     pub fn step_chip(&mut self, master_cycles: u32) {
-        if let Some(chip) = self.chip.as_mut() {
-            chip.step(master_cycles);
-        }
+        let Some(chip) = &mut self.chip else {
+            return;
+        };
+        chip.step(master_cycles);
     }
 
     /// Whether the coprocessor (if any) asserts its IRQ line
     pub fn chip_irq(&self) -> bool {
-        self.chip.as_ref().is_some_and(|chip| chip.irq())
+        let Some(chip) = &self.chip else {
+            return false;
+        };
+        chip.irq()
     }
 
     /// Resets the coprocessor (if any)
     pub fn reset_chip(&mut self) {
-        if let Some(chip) = self.chip.as_mut() {
-            chip.reset();
-        }
+        let Some(chip) = &mut self.chip else {
+            return;
+        };
+        chip.reset();
     }
 }
 
