@@ -35,9 +35,14 @@ pub struct CartridgeMemory<'a> {
 pub trait CoprocessorChip {
     /// Reads a byte at `addr`, or `None` if the chip does not respond there
     ///
-    /// Called before the rest of the cartridge, and before the I/O registers
-    /// for `$2000-$5FFF` in banks `$00-$3F` / `$80-$BF`, so a chip only
-    /// has to claim its own addresses and return `None` for everything else.
+    /// The chip is asked first, so it only has to claim its own addresses
+    /// and return `None` for everything else. It can be reached:
+    /// - anywhere the cartridge answers, including the usual expansion area
+    ///   `$6000-$7FFF` (e.g. OBC1, DSP-1 on HiROM boards)
+    /// - in `$2000-$5FFF` of banks `$00-$3F` / `$80-$BF`, before the I/O
+    ///   registers, as some chips use the free parts of that range
+    ///   (e.g. SA-1 at `$2200`, Super FX at `$3000`, S-DD1 at `$4800`)
+    ///
     /// Takes `&mut self` because reading a chip register can change its state.
     fn read(&mut self, addr: SnesAddress, mem: CartridgeMemory) -> Option<(u8, AccessSpeed)>;
 
