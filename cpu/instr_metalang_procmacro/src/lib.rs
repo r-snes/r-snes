@@ -1,10 +1,8 @@
 //! Proc macro crate which implements the DSL used
 //! to implement the R-SNES CPU
 
-mod parser;
 mod helpers;
-
-use std::fs::OpenOptions;
+mod parser;
 
 use parser::{Cycle, Instr, InstrBody, VarWidth};
 
@@ -16,32 +14,32 @@ use crate::helpers::ModulePath;
 fn gen_cycle_functions(
     name: &Ident,
     instr_body: InstrBody,
-    mut module_path: ModulePath,
+    module_path: ModulePath,
 ) -> TokenStream {
     let cycles = &instr_body.cycles;
     let post_instr = &instr_body.post_instr;
+    let next_fetch = (!post_instr.is_empty()).then_some(format_ident!("{name}_next_fetch"));
 
-    cycles
+    let name_cycle = |i| {
+        if i > cycles.len() {
+            panic!("tried to generate cycle {i} (>{}) for {name}", cycles.len())
+        }
+        if i < cycles.len() {
+            format_ident!("{name}_cyc{}", i + 1).into_token_stream()
+        } else {
+            next_fetch
+                .clone()
+                .map(|n| n.into_token_stream())
+                .unwrap_or(quote!((cpu.next_fetch.0)))
+        }
+    };
+
+    let mut ret = cycles
         .iter()
         .enumerate()
         .map(|(i, cyc)| {
-            let func_name = format_ident!("{}_cyc{}", name, i + 1);
-            let next_func_name: TokenStream = if i != cycles.len() - 1 {
-                format_ident!("{}_cyc{}", name, i + 2).into_token_stream()
-            } else {
-                if post_instr.is_empty() {
-                    quote!(cpu.next_fetch.0)
-                } else {
-                    // inject the post-instr code in closure before returning to
-                    // the opcode fetch.
-                    quote! {
-                        |cpu, _metalang_private_irqb| {
-                            #post_instr
-                            (cpu.next_fetch.0)(cpu, _metalang_private_irqb)
-                        }
-                    }
-                }
-            };
+            let func_name = name_cycle(i);
+            let next_func_name = name_cycle(i + 1);
 
             let (body, cyc_type) = match cyc {
                 Cycle::Unconditional { body, cyc_type } => (body, cyc_type),
@@ -56,19 +54,29 @@ fn gen_cycle_functions(
                 ),
             };
 
-            module_path.segments.push(func_name.clone());
             let ret = quote! {
-                register_cpu_cycle!(#module_path);
+                register_cpu_cycle!(#module_path::#func_name);
                 pub(crate) fn #func_name(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, InstrCycle) {
                     #body
 
                     (#cyc_type, InstrCycle(#next_func_name))
                 }
             };
-            let _ = module_path.segments.pop();
             ret
         })
-        .collect::<TokenStream>()
+        .collect::<TokenStream>();
+
+    if let Some(next_fetch) = next_fetch.as_ref() {
+        ret.extend(quote! {
+            register_cpu_cycle!(#module_path::#next_fetch);
+            pub(crate) fn #next_fetch(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, InstrCycle) {
+                #post_instr
+
+                (cpu.next_fetch.0)(cpu, _metalang_private_irqb)
+            }
+        });
+    }
+    ret
 }
 
 /// Function that actually implements all the logic for the proc macro,
@@ -91,7 +99,7 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
         VarWidth::ConstWidth(instr_body) => gen_cycle_functions(&name, instr_body, module_path),
         VarWidth::VarWidth { short, long, data } => {
             let mut mod_path8 = module_path.clone();
-            let mut mod_path16 = module_path;
+            let mut mod_path16 = module_path.clone();
 
             mod_path8.segments.push(Ident::new("_8", Span::call_site()));
             mod_path16.segments.push(Ident::new("_16", Span::call_site()));
@@ -103,6 +111,7 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
             let first_cyc_name = format_ident!("{}_cyc1", name);
 
             quote! {
+                register_cpu_cycle!(#module_path::#first_cyc_name);
                 pub(crate) fn #first_cyc_name(cpu: &mut CPU, irqb: bool) -> (CycleResult, InstrCycle) {
                     if #condition {
                         self::_16::#first_cyc_name(cpu, irqb)
@@ -151,18 +160,22 @@ pub fn register_cpu_cycle(input: proc_macro::TokenStream) -> proc_macro::TokenSt
     let input: TokenStream = input.into();
 
     let mut it = input.into_iter();
-    let (module_path, next) = ModulePath::from_tokens(&mut it).unwrap();
+    let (module_path, _next) = ModulePath::from_tokens(&mut it).unwrap();
 
     let module_path_str = module_path.to_string();
-    // let module_path = module_path_str.parse::<TokenStream>().unwrap();
     let variant_name = module_path_str.replace("::", "_");
 
-    let mut def_file = OpenOptions::new().write(true).open(std::env::var("CPU_CYCLE_ENUM_FILE").unwrap()).unwrap();
+    let mut def_file = OpenOptions::new()
+        .write(true)
+        .open(std::env::var("CPU_CYCLE_ENUM_FILE").unwrap())
+        .expect("open");
 
     def_file.lock().expect("lock");
     def_file.seek(SeekFrom::End(-2)).expect("seek");
 
-    def_file.write(format!("{variant_name},\n}}\n").as_bytes()).expect("write");
+    def_file
+        .write_all(format!("{variant_name},\n}}\n").as_bytes())
+        .expect("write");
 
     Default::default()
 }

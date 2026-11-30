@@ -1,5 +1,6 @@
 use crate::cpu::{CPU, CycleResult};
 use common::snes_address::SnesAddress;
+use instr_metalang_procmacro::register_cpu_cycle;
 
 use crate::instrs::{
     arithmetic::*, branches::*, flags::*, interrupts::*, jumps::*, loads::*, stack::*, stores::*,
@@ -16,10 +17,12 @@ pub(crate) fn opcode_fetch(cpu: &mut CPU, _irqb: bool) -> (CycleResult, InstrCyc
 
     (CycleResult::Read, InstrCycle(opcode_dispatch))
 }
+register_cpu_cycle!(cpu::instrs::instr_tab::opcode_fetch);
 
 pub(crate) fn opcode_dispatch(cpu: &mut CPU, irqb: bool) -> (CycleResult, InstrCycle) {
     (INSTR_CYC1[cpu.data_bus as usize].0)(cpu, irqb)
 }
+register_cpu_cycle!(cpu::instrs::instr_tab::opcode_dispatch);
 
 const INSTR_CYC1: [InstrCycle; 256] = [
     /* 00 */ InstrCycle(brk_cyc1),

@@ -6,5 +6,7 @@ fn main() {
 
     std::fs::write(&file, "enum CpuCycle {\n}\n").unwrap();
     println!("cargo::rustc-env=CPU_CYCLE_ENUM_FILE={file}");
-    // println!("cargo::error=AAAA")
+
+    println!("cargo::rerun-if-changed=src");
+    println!("cargo::rerun-if-changed=instr_metalang_procmacro")
 }

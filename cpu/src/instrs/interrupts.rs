@@ -91,6 +91,8 @@ pub(crate) use wai::*;
 pub(crate) mod wai {
     use super::*;
     use crate::instrs::prelude::*;
+
+    register_cpu_cycle!(cpu::instrs::interrupts::wai::wai_cyc1);
     pub(crate) fn wai_cyc1(
         cpu: &mut CPU,
         #[expect(
@@ -109,6 +111,8 @@ pub(crate) mod wai {
             }),
         )
     }
+
+    register_cpu_cycle!(cpu::instrs::interrupts::wai::wai_cyc2);
     pub(crate) fn wai_cyc2(cpu: &mut CPU, irqb: bool) -> (CycleResult, InstrCycle) {
         // IRQ triggers when IRQB is low
         if !irqb {
