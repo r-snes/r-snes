@@ -217,8 +217,10 @@ impl GuiState {
     }
 
     pub fn any_open(&self) -> bool {
-        let mut open =
-            self.show_rom_info || self.error_popup.is_some() || self.save_state_picker.is_some() || self.warning_popup.is_some();
+        let mut open = self.show_rom_info
+            || self.error_popup.is_some()
+            || self.save_state_picker.is_some()
+            || self.warning_popup.is_some();
         #[cfg(feature = "plugins")]
         {
             open = open || self.pending_plugin.is_some();
