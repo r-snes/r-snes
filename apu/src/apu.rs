@@ -42,7 +42,7 @@ macro_rules! ipl_trace {
 /// IPL code during this phase. Uploaded code can jump back to $FFC0 to
 /// re-run the boot ROM for another upload; `Apu::step` detects this and
 /// re-arms the state machine (see `reenter_ipl`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 enum IplHle {
     /// Boot-time before the announce, modeling the real IPL's SP init and
     /// zero-page clear loop (~1000 cycles). This delay is load-bearing:
@@ -65,7 +65,7 @@ enum IplHle {
     /// right at a 256-byte boundary needs that byte treated as a
     /// command, not swallowed by a zero-wait it isn't subject to.
     /// `settle` counts down real cycles, for every byte, between port0
-    /// matching the expected index and port_in[1] being trusted as that
+    /// matching the expected index and `port_in[1]` being trusted as that
     /// byte's data — see IPL_FIRST_BYTE_SETTLE_CYCLES.
     Transfer {
         addr: u16,
@@ -85,11 +85,11 @@ enum IplHle {
 }
 
 /// Real cycles to wait, after port0 first reads 0 for a block's first
-/// byte, before trusting port_in[1] — see the `settle` field on
+/// byte, before trusting `port_in[1]` — see the `settle` field on
 /// IplHle::Transfer. Real hardware separates detecting port0==0 from
 /// actually reading port1 by a couple more instructions (~8 cycles);
 /// our HLE collapses that gap to zero, so without this delay we can
-/// read port_in[1] a tick before the main CPU has written the real
+/// read `port_in[1]` a tick before the main CPU has written the real
 /// byte there, capturing leftover data from the command that started
 /// the block instead. Covers the real BNE+CMP+MOV preamble with a
 /// little headroom.
@@ -123,6 +123,7 @@ const IPL_EXEC_DELAY_CYCLES: u16 = 256;
 /// A freshly created `Apu` starts inside the (high-level emulated) IPL boot
 /// ROM, waiting for the main CPU to upload a sound driver. Use
 /// [`Apu::skip_ipl_boot`] to bypass this when running code directly.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Apu {
     /// The SPC700 CPU core running the uploaded sound driver.
     pub cpu: Spc700,
@@ -152,6 +153,7 @@ pub struct Apu {
     /// to interleaved `Vec<i16>`, so `drain_samples` can hand the buffer
     /// to the host audio backend zero-copy via `into_flattened`. Capped
     /// (see step) so it can't grow unbounded when nothing drains it.
+    #[serde(skip)]
     sample_buf: Vec<[i16; 2]>,
 
     /// HLE IPL boot state. `None` once the upload has

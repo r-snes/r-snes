@@ -4,7 +4,7 @@
 use crate::memory::Memory;
 
 /// The SPC700 register file.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Registers {
     /// Accumulator.
     pub a: u8,
@@ -45,6 +45,7 @@ pub const FLAG_N: u8 = 0x80;
 ///
 /// Executes one whole instruction per call to [`Spc700::step`] against a
 /// [`Memory`], and keeps a running count of the cycles it has consumed.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Spc700 {
     /// Architectural registers.
     pub regs: Registers,
@@ -1349,7 +1350,7 @@ impl Spc700 {
         self.cycles += 6;
     }
 
-    /// MOV A,[dp]+Y — load A from address stored at dp, indexed by Y (indirect indexed).
+    /// `MOV A,[dp]+Y` — load A from address stored at dp, indexed by Y (indirect indexed).
     /// Reads 16-bit pointer from dp, adds Y, then loads A from that address.
     /// Sets N and Z. 6 cycles.
     fn inst_mov_a_dp_ind_y(&mut self, mem: &mut Memory) {
@@ -1404,7 +1405,7 @@ impl Spc700 {
         self.cycles += 7;
     }
 
-    /// MOV [dp]+Y,A — store A to address stored at dp, indexed by Y (indirect indexed).
+    /// `MOV [dp]+Y,A` — store A to address stored at dp, indexed by Y (indirect indexed).
     /// Reads 16-bit pointer from dp, adds Y, then stores A at that address.
     /// No flags affected. 7 cycles.
     fn inst_mov_dp_ind_y_a(&mut self, mem: &mut Memory) {
