@@ -18,19 +18,28 @@ fn gen_cycle_functions(
 ) -> TokenStream {
     let cycles = &instr_body.cycles;
     let post_instr = &instr_body.post_instr;
-    let next_fetch = (!post_instr.is_empty()).then_some(format_ident!("{name}_next_fetch"));
+    let next_fetch = (!post_instr.is_empty()).then_some(format_ident!("{name}_fetch_next"));
+    let module_path_str = module_path.to_string().replace("::", "_");
 
-    let name_cycle = |i| {
+    let fn_ident = |i| {
         if i > cycles.len() {
-            panic!("tried to generate cycle {i} (>{}) for {name}", cycles.len())
+            panic!("tried to generate fn_ident {i} (>{}) for {name}", cycles.len())
         }
         if i < cycles.len() {
-            format_ident!("{name}_cyc{}", i + 1).into_token_stream()
+            Some(format_ident!("{name}_cyc{}", i + 1))
         } else {
-            next_fetch
-                .clone()
-                .map(|n| n.into_token_stream())
-                .unwrap_or(quote!((cpu.next_fetch.0)))
+            next_fetch.clone()
+        }
+    };
+    let name_cycle = |i| {
+        match fn_ident(i) {
+            Some(id) => {
+                let variant = format_ident!("{module_path_str}_{id}");
+                quote!(CpuCycle::#variant)
+            }
+            None => {
+                quote!(cpu.next_fetch)
+            }
         }
     };
 
@@ -38,8 +47,8 @@ fn gen_cycle_functions(
         .iter()
         .enumerate()
         .map(|(i, cyc)| {
-            let func_name = name_cycle(i);
-            let next_func_name = name_cycle(i + 1);
+            let func_name = fn_ident(i).unwrap();
+            let next_cycle = name_cycle(i + 1);
 
             let (body, cyc_type) = match cyc {
                 Cycle::Unconditional { body, cyc_type } => (body, cyc_type),
@@ -47,7 +56,7 @@ fn gen_cycle_functions(
                     &quote! {
                         #body
                         if !(#condition) {
-                            return (#next_func_name)(cpu, _metalang_private_irqb);
+                            return #next_cycle.cycle(cpu, _metalang_private_irqb);
                         }
                     },
                     &quote!(Internal),
@@ -56,10 +65,10 @@ fn gen_cycle_functions(
 
             let ret = quote! {
                 register_cpu_cycle!(#module_path::#func_name);
-                pub(crate) fn #func_name(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, InstrCycle) {
+                pub(crate) fn #func_name(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, CpuCycle) {
                     #body
 
-                    (#cyc_type, InstrCycle(#next_func_name))
+                    (#cyc_type, #next_cycle)
                 }
             };
             ret
@@ -69,10 +78,10 @@ fn gen_cycle_functions(
     if let Some(next_fetch) = next_fetch.as_ref() {
         ret.extend(quote! {
             register_cpu_cycle!(#module_path::#next_fetch);
-            pub(crate) fn #next_fetch(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, InstrCycle) {
+            pub(crate) fn #next_fetch(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, CpuCycle) {
                 #post_instr
 
-                (cpu.next_fetch.0)(cpu, _metalang_private_irqb)
+                cpu.next_fetch.cycle(cpu, _metalang_private_irqb)
             }
         });
     }
@@ -112,7 +121,7 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
 
             quote! {
                 register_cpu_cycle!(#module_path::#first_cyc_name);
-                pub(crate) fn #first_cyc_name(cpu: &mut CPU, irqb: bool) -> (CycleResult, InstrCycle) {
+                pub(crate) fn #first_cyc_name(cpu: &mut CPU, irqb: bool) -> (CycleResult, CpuCycle) {
                     if #condition {
                         self::_16::#first_cyc_name(cpu, irqb)
                     } else {
@@ -155,27 +164,50 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
 pub fn register_cpu_cycle(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     use proc_macro2::TokenStream;
     use std::fs::OpenOptions;
-    use std::io::{Seek, SeekFrom, Write};
+    use std::io::{Seek, SeekFrom, Read, Write};
 
     let input: TokenStream = input.into();
 
     let mut it = input.into_iter();
-    let (module_path, _next) = ModulePath::from_tokens(&mut it).unwrap();
+    let (mut module_path, _next) = ModulePath::from_tokens(&mut it).unwrap();
 
     let module_path_str = module_path.to_string();
     let variant_name = module_path_str.replace("::", "_");
 
-    let mut def_file = OpenOptions::new()
-        .write(true)
-        .open(std::env::var("CPU_CYCLE_ENUM_FILE").unwrap())
-        .expect("open");
+    {
+        let mut enum_file = OpenOptions::new()
+            .write(true)
+            .read(true)
+            .open(std::env::var("CPU_CYCLE_ENUM_FILE").unwrap())
+            .expect("open");
 
-    def_file.lock().expect("lock");
-    def_file.seek(SeekFrom::End(-2)).expect("seek");
+        let mut contents = String::new();
+        enum_file.read_to_string(&mut contents).unwrap();
+        if contents.contains(&format!("\n{variant_name},")) {
+            return Default::default();
+        }
 
-    def_file
-        .write_all(format!("{variant_name},\n}}\n").as_bytes())
+        enum_file.lock().expect("lock");
+        enum_file.seek(SeekFrom::End(-2)).expect("seek");
+
+        enum_file
+            .write_all(format!("{variant_name},\n}}\n").as_bytes())
         .expect("write");
+    }
+    module_path.segments[0] = format_ident!("crate");
+    {
+        let mut impl_file = OpenOptions::new()
+            .write(true)
+            .open(std::env::var("CPU_CYCLE_IMPL_FILE").unwrap())
+            .expect("open");
+
+        impl_file.lock().expect("lock");
+        impl_file.seek(SeekFrom::End(-6)).expect("seek");
+
+        impl_file
+            .write_all(format!("Self::{variant_name} => {module_path}(cpu, irqb),\n}}\n}}\n}}\n").as_bytes())
+        .expect("write");
+    }
 
     Default::default()
 }

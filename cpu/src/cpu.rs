@@ -1,7 +1,7 @@
 //! Main module for the CPU struct and the enums it uses
 //! to describe state
 
-use crate::{instrs::instr_tab::*, registers::Registers};
+use crate::{instrs::{instr_tab::*, cycle_registry::CpuCycle}, registers::Registers};
 use common::snes_address::SnesAddress;
 use instr_metalang_procmacro::cpu_instr_no_inc_pc;
 
@@ -40,14 +40,14 @@ pub struct CPU {
 
     /// Member variable that holds a function pointer that will be called the next
     /// time time [`Self::cycle`] is called.
-    pub(crate) next_cycle: InstrCycle,
+    pub(crate) next_cycle: CpuCycle,
 
     /// Function pointer to the cycle function to call once the current
     /// instruction finishes
     ///
     /// This is always [`opcode_fetch`] unless an interrupt has been
     /// successfully requested, in which case the interrupt will be served
-    pub(crate) next_fetch: InstrCycle,
+    pub(crate) next_fetch: CpuCycle,
 }
 
 /// State of the CPU, hinting what may or may not happen
@@ -99,8 +99,8 @@ impl CPU {
             state: CPUState::default(),
             data_bus: 0,
             internal_data_bus: 0,
-            next_cycle: InstrCycle(opcode_fetch),
-            next_fetch: InstrCycle(opcode_fetch),
+            next_cycle: CpuCycle::cpu_instrs_instr_tab_opcode_fetch,
+            next_fetch: CpuCycle::cpu_instrs_instr_tab_opcode_fetch,
         }
     }
 
@@ -118,10 +118,7 @@ impl CPU {
     /// Checks if the next cycle that will be executed is the
     /// first cycle of an instruction
     pub fn is_instr_start(&self) -> bool {
-        std::ptr::fn_addr_eq(
-            self.next_cycle.0,
-            opcode_dispatch as for<'a> fn(&'a mut CPU, bool) -> (CycleResult, InstrCycle),
-        )
+        matches!(self.next_cycle, CpuCycle::cpu_instrs_instr_tab_opcode_fetch)
     }
 
     /// Execute a single CPU cycle.
@@ -193,7 +190,7 @@ impl CPU {
     /// to be brought high somehow for the CPU to start running its usual
     /// program again
     pub fn cycle_with_irqb(&mut self, irqb: bool) -> CycleResult {
-        let (ret, next_cycle) = (self.next_cycle.0)(self, irqb);
+        let (ret, next_cycle) = self.next_cycle.cycle(self, irqb);
 
         self.next_cycle = next_cycle;
         ret
@@ -201,15 +198,14 @@ impl CPU {
 
     /// Request an NMI interrupt
     pub fn nmi(&mut self) {
-        use crate::instrs::nmi;
         match self.state {
             CPUState::Running => {
                 // complete the current instruction first, then serve the interrupt
-                self.next_fetch = InstrCycle(nmi::nmi_cyc1);
+                self.next_fetch = CpuCycle::cpu_instrs_interrupts_nmi_nmi_cyc1;
             }
             CPUState::WaitForInterrupt => {
                 // serve the interrupt immediately
-                self.next_cycle = InstrCycle(nmi::nmi_cyc1);
+                self.next_cycle = CpuCycle::cpu_instrs_interrupts_nmi_nmi_cyc1;
             }
             // stopped, don't even serve interrupts
             CPUState::Stopped => {}
@@ -225,7 +221,7 @@ impl CPU {
         self.state = CPUState::Running;
 
         // set the next cycle to be the reset sequence defined below
-        self.next_cycle = InstrCycle(reset_cyc1);
+        self.next_cycle = CpuCycle::cpu_cpu_reset_reset_cyc1;
     }
 
     /// Construct a freshly reset CPU, as it would be on power-on
@@ -242,10 +238,8 @@ impl CPU {
     /// instructions' last cycle, and it is what allows IRQs to be
     /// serviced at the proper timing
     pub(crate) fn last_cycle(&mut self, irqb: bool) {
-        use crate::instrs::irq;
-
         if !irqb && !self.registers.P.I {
-            self.next_fetch = InstrCycle(irq::irq_cyc1)
+            self.next_fetch = CpuCycle::cpu_instrs_interrupts_irq_irq_cyc1
         }
     }
 }
@@ -271,7 +265,7 @@ cpu_instr_no_inc_pc!(cpu::cpu::reset {
     cpu.addr_bus = snes_addr!(0:0xfffc);
     meta FETCH16_INTO cpu.registers.PC;
 
-    cpu.next_fetch = InstrCycle(opcode_fetch);
+    cpu.next_fetch = CpuCycle::cpu_instrs_instr_tab_opcode_fetch;
 });
 
 #[cfg(test)]

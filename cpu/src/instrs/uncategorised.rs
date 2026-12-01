@@ -139,14 +139,15 @@ duplicate! {
 }
 
 pub(crate) use stp::*;
-mod stp {
+pub(crate) mod stp {
     use crate::instrs::prelude::*;
 
-    pub(crate) fn stp_cyc1(cpu: &mut CPU, _irqb: bool) -> (CycleResult, InstrCycle) {
+    register_cpu_cycle!(cpu::instrs::uncategorised::stp::stp_cyc1);
+    pub(crate) fn stp_cyc1(cpu: &mut CPU, _irqb: bool) -> (CycleResult, CpuCycle) {
         cpu.state = crate::cpu::CPUState::Stopped;
 
         // just return internal cycles indefinitely
-        (Internal, InstrCycle(stp_cyc1))
+        (Internal, CpuCycle::cpu_instrs_uncategorised_stp_stp_cyc1)
     }
 }
 

@@ -521,7 +521,7 @@ impl MetaInstruction {
             }
 
             Self::EarlyReturn => {
-                ret += quote!(return (cpu.next_fetch.0)(cpu, _metalang_private_irqb));
+                ret += quote!(return cpu.next_fetch.cycle(cpu, _metalang_private_irqb));
             }
 
             Self::NoIrqb => pstate.no_irqb = true,

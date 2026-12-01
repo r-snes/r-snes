@@ -42,7 +42,7 @@ duplicate! {
         meta NO_IRQB;
 
         cpu.state = crate::cpu::CPUState::Running;
-        cpu.next_fetch = InstrCycle(opcode_fetch);
+        cpu.next_fetch = CpuCycle::cpu_instrs_instr_tab_opcode_fetch;
 
         if cpu.registers.E {
             // skip the PB push if in emu mode
@@ -100,35 +100,38 @@ pub(crate) mod wai {
             reason = "IRQB is only read in the last cycle, it should be ignored in the first"
         )]
         irqb: bool,
-    ) -> (CycleResult, InstrCycle) {
+    ) -> (CycleResult, CpuCycle) {
         cpu.registers.PC = cpu.registers.PC.wrapping_add(1);
-        cpu.next_fetch = InstrCycle(wai_cyc2);
+        cpu.next_fetch = CpuCycle::cpu_instrs_interrupts_wai_wai_cyc2;
         (
             Internal,
-            InstrCycle(|cpu, irqb| {
-                cpu.state = crate::cpu::CPUState::WaitForInterrupt;
-                wai_cyc2(cpu, irqb)
-            }),
+            CpuCycle::cpu_instrs_interrupts_wai_wai_cyc2,
         )
     }
 
     register_cpu_cycle!(cpu::instrs::interrupts::wai::wai_cyc2);
-    pub(crate) fn wai_cyc2(cpu: &mut CPU, irqb: bool) -> (CycleResult, InstrCycle) {
+    pub(crate) fn wai_cyc2(cpu: &mut CPU, irqb: bool) -> (CycleResult, CpuCycle) {
+        cpu.state = crate::cpu::CPUState::WaitForInterrupt;
+        wai_loop(cpu, irqb)
+    }
+
+    register_cpu_cycle!(cpu::instrs::interrupts::wai::wai_loop);
+    pub(crate) fn wai_loop(cpu: &mut CPU, irqb: bool) -> (CycleResult, CpuCycle) {
         // IRQ triggers when IRQB is low
         if !irqb {
             if !cpu.registers.P.I {
                 // normal IRQ trigger
-                cpu.next_fetch = InstrCycle(irq::irq_cyc1);
+                cpu.next_fetch = CpuCycle::cpu_instrs_interrupts_irq_irq_cyc1;
             } else {
                 // "inline IRQ": even when I is 1 (usually means IRQs are
                 // ignored), the CPU still responds if it's in WAI, but
                 // simply resumes execution instead jumping to the interrupt
                 // handler
-                cpu.next_fetch = InstrCycle(opcode_fetch);
+                cpu.next_fetch = CpuCycle::cpu_instrs_instr_tab_opcode_fetch;
             }
             cpu.state = crate::cpu::CPUState::Running;
         }
-        (Internal, InstrCycle(cpu.next_fetch.0))
+        (Internal, cpu.next_fetch)
     }
 }
 
