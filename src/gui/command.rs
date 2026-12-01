@@ -1,7 +1,5 @@
 use egui_sdl2::sdl2::keyboard::{Keycode, Mod};
 
-use crate::gui::command::Command::ToggleConfigErrors;
-
 use super::GuiFrameData;
 
 /// A user action, reachable both from the menu bar and from a keyboard shortcut.
@@ -150,7 +148,7 @@ impl Command {
 
             // we allow the user to open the config error box even when there's no error
             // so that they can see the "Config file OK" message
-            ToggleConfigErrors => true,
+            Command::ToggleConfigErrors => true,
 
             Command::ReloadConfig => true,
             #[cfg(feature = "plugins")]
