@@ -1,3 +1,5 @@
+pub mod input;
+
 use enumset::{EnumSet, EnumSetType, enum_set};
 use serde::{Deserialize, Serialize};
 use std::{
