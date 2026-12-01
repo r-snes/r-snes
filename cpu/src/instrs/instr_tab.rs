@@ -3,11 +3,6 @@ use crate::instrs::cycle_registry::CpuCycle;
 use common::snes_address::SnesAddress;
 use instr_metalang_procmacro::register_cpu_cycle;
 
-use crate::instrs::{
-    arithmetic::*, branches::*, flags::*, interrupts::*, jumps::*, loads::*, stack::*, stores::*,
-    transfers::*, uncategorised::*,
-};
-
 pub(crate) fn opcode_fetch(cpu: &mut CPU, _irqb: bool) -> (CycleResult, CpuCycle) {
     cpu.addr_bus = SnesAddress {
         bank: cpu.registers.PB,
