@@ -153,19 +153,19 @@ fn gui_emu_loop(
     let closing_ev = 'emu_loop: loop {
         let frame_start = Instant::now();
 
-        let paus_when = gui.config().general.pause_when.0;
+        let pause_when = gui.config().general.pause_when.0;
         // Emulation stands still while a pause condition is met.
         // The last frame stays on screen, and the device is paused with its
         // queue intact, so resuming picks up exactly where the sound left off.
         let running = !or([
             paused,
-            gui.menu_open() && paus_when.contains(config::GuiContext::Navbar),
+            gui.menu_open() && pause_when.contains(config::GuiContext::Navbar),
             #[cfg(feature = "plugins")]
-            (gui.pending_perm_request() && paus_when.contains(config::GuiContext::PermRequest)),
-            gui.rom_info_open() && paus_when.contains(config::GuiContext::RomInfo),
-            gui.pending_error_popup() && paus_when.contains(config::GuiContext::ErrorPopup),
-            gui.save_state_picker_open() && paus_when.contains(config::GuiContext::SaveState),
-            gui.config_info_open() && paus_when.contains(config::GuiContext::ConfigInfo),
+            (gui.pending_perm_request() && pause_when.contains(config::GuiContext::PermRequest)),
+            gui.rom_info_open() && pause_when.contains(config::GuiContext::RomInfo),
+            gui.pending_error_popup() && pause_when.contains(config::GuiContext::ErrorPopup),
+            gui.save_state_picker_open() && pause_when.contains(config::GuiContext::SaveState),
+            gui.config_info_open() && pause_when.contains(config::GuiContext::ConfigInfo),
         ]);
 
         audio.set_running(gui, running);
