@@ -3,13 +3,14 @@
 
 mod helpers;
 mod parser;
+mod cycle_registry;
 
 use parser::{Cycle, Instr, InstrBody, VarWidth};
 
 use proc_macro2::{Ident, Span, TokenStream};
-use quote::{ToTokens, format_ident, quote};
+use quote::{format_ident, quote};
 
-use crate::helpers::ModulePath;
+use crate::{cycle_registry::register_cpu_cycle2, helpers::ModulePath};
 
 fn gen_cycle_functions(
     name: &Ident,
@@ -63,8 +64,9 @@ fn gen_cycle_functions(
                 ),
             };
 
+            register_cpu_cycle2(quote!(#module_path::#func_name));
             let ret = quote! {
-                register_cpu_cycle!(#module_path::#func_name);
+                // register_cpu_cycle!(#module_path::#func_name);
                 pub(crate) fn #func_name(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, CpuCycle) {
                     #body
 
@@ -76,8 +78,9 @@ fn gen_cycle_functions(
         .collect::<TokenStream>();
 
     if let Some(next_fetch) = next_fetch.as_ref() {
+        register_cpu_cycle2(quote!(#module_path::#next_fetch));
         ret.extend(quote! {
-            register_cpu_cycle!(#module_path::#next_fetch);
+            // register_cpu_cycle!(#module_path::#next_fetch);
             pub(crate) fn #next_fetch(cpu: &mut CPU, _metalang_private_irqb: bool) -> (CycleResult, CpuCycle) {
                 #post_instr
 
@@ -119,8 +122,9 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
 
             let first_cyc_name = format_ident!("{}_cyc1", name);
 
+            register_cpu_cycle2(quote!(#module_path::#first_cyc_name));
             quote! {
-                register_cpu_cycle!(#module_path::#first_cyc_name);
+                // register_cpu_cycle!(#module_path::#first_cyc_name);
                 pub(crate) fn #first_cyc_name(cpu: &mut CPU, irqb: bool) -> (CycleResult, CpuCycle) {
                     if #condition {
                         self::_16::#first_cyc_name(cpu, irqb)
@@ -162,52 +166,7 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
 /// Explicitly registers a CPU cycle function to be included in the CPU cycle registry
 #[proc_macro]
 pub fn register_cpu_cycle(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    use proc_macro2::TokenStream;
-    use std::fs::OpenOptions;
-    use std::io::{Seek, SeekFrom, Read, Write};
-
-    let input: TokenStream = input.into();
-
-    let mut it = input.into_iter();
-    let (mut module_path, _next) = ModulePath::from_tokens(&mut it).unwrap();
-
-    let module_path_str = module_path.to_string();
-    let variant_name = module_path_str.replace("::", "_");
-
-    {
-        let mut enum_file = OpenOptions::new()
-            .write(true)
-            .read(true)
-            .open(std::env::var("CPU_CYCLE_ENUM_FILE").unwrap())
-            .expect("open");
-
-        let mut contents = String::new();
-        enum_file.read_to_string(&mut contents).unwrap();
-        if contents.contains(&format!("\n{variant_name},")) {
-            return Default::default();
-        }
-
-        enum_file.lock().expect("lock");
-        enum_file.seek(SeekFrom::End(-2)).expect("seek");
-
-        enum_file
-            .write_all(format!("{variant_name},\n}}\n").as_bytes())
-        .expect("write");
-    }
-    module_path.segments[0] = format_ident!("crate");
-    {
-        let mut impl_file = OpenOptions::new()
-            .write(true)
-            .open(std::env::var("CPU_CYCLE_IMPL_FILE").unwrap())
-            .expect("open");
-
-        impl_file.lock().expect("lock");
-        impl_file.seek(SeekFrom::End(-6)).expect("seek");
-
-        impl_file
-            .write_all(format!("Self::{variant_name} => {module_path}(cpu, irqb),\n}}\n}}\n}}\n").as_bytes())
-        .expect("write");
-    }
+    register_cpu_cycle2(input.into());
 
     Default::default()
 }
