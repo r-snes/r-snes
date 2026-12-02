@@ -44,7 +44,7 @@ cpu_instr!(cpu::instrs::flags::sed {
     meta END_CYCLE Internal;
 });
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use crate::instrs::test_prelude::*;
 

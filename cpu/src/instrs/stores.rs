@@ -44,7 +44,7 @@ duplicate! {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use crate::registers::RegisterP;
 

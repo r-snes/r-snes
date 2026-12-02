@@ -6,6 +6,7 @@
 //! The name of the instruction mnenomics means 'Transfer'-'Source'-'Dest',
 //! for example TXS means 'Transfer X to S'.
 
+#[cfg(feature = "cycle_enum_use")] // only used in generated code
 use super::algorithms;
 use duplicate::duplicate;
 use instr_metalang_procmacro::cpu_instr;
@@ -72,7 +73,7 @@ duplicate! {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use crate::registers::RegisterP;
 

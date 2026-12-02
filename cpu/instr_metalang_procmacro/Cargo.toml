@@ -14,5 +14,9 @@ proc-macro2 = "1.0"
 prettyplease = "0.2.37"
 syn = { version = "2.0", features = ["full", "extra-traits"] }
 
+[features]
+generate_code = []
+default = ["generate_code"]
+
 [lints]
 workspace = true

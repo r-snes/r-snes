@@ -5,8 +5,6 @@ pub(crate) mod prelude;
 #[cfg(test)]
 pub(crate) mod test_prelude;
 
-pub(crate) use interrupts::{irq, nmi};
-
 mod algorithms;
 mod arithmetic;
 

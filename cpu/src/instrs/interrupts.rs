@@ -87,12 +87,11 @@ cpu_instr_no_inc_pc!(cpu::instrs::interrupts::rti {
     meta PULL8_INTO cpu.registers.PB;
 });
 
-pub(crate) use wai::*;
 pub(crate) mod wai {
-    use super::*;
-    use crate::instrs::prelude::*;
+    use super::super::prelude::*;
 
     register_cpu_cycle!(cpu::instrs::interrupts::wai::wai_cyc1);
+    #[cfg(feature = "cycle_enum_use")]
     pub(crate) fn wai_cyc1(
         cpu: &mut CPU,
         #[expect(
@@ -110,12 +109,14 @@ pub(crate) mod wai {
     }
 
     register_cpu_cycle!(cpu::instrs::interrupts::wai::wai_cyc2);
+    #[cfg(feature = "cycle_enum_use")]
     pub(crate) fn wai_cyc2(cpu: &mut CPU, irqb: bool) -> (CycleResult, CpuCycle) {
         cpu.state = crate::cpu::CPUState::WaitForInterrupt;
         wai_loop(cpu, irqb)
     }
 
     register_cpu_cycle!(cpu::instrs::interrupts::wai::wai_loop);
+    #[cfg(feature = "cycle_enum_use")]
     pub(crate) fn wai_loop(cpu: &mut CPU, irqb: bool) -> (CycleResult, CpuCycle) {
         // IRQ triggers when IRQB is low
         if !irqb {
@@ -135,7 +136,7 @@ pub(crate) mod wai {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod test {
     use duplicate::duplicate_item;
 

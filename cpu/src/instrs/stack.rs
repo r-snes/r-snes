@@ -126,7 +126,7 @@ cpu_instr!(cpu::instrs::stack::pei {
     meta PUSHN16 cpu.internal_data_bus;
 });
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use super::super::test_prelude::*;
 

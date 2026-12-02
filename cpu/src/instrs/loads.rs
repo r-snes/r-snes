@@ -41,7 +41,7 @@ duplicate! {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     #![expect(
         clippy::nonminimal_bool,

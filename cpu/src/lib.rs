@@ -2,6 +2,7 @@
 
 pub mod cpu;
 mod instrs;
+// #[cfg(feature = "cycle_enum_use")] // no need when generating cycle
 mod reg;
 pub mod registers;
 

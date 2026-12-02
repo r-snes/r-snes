@@ -6,7 +6,12 @@ edition = "2024"
 [dependencies]
 common = { version = "0.1.0", path = "../common" }
 instr_metalang_procmacro = { path = "./instr_metalang_procmacro" }
+cycle_registry = { version = "0.1.0", path = "./cycle_registry" }
 duplicate.workspace = true
+
+[features]
+cycle_enum_use = []
+default = [ "cycle_enum_use" ]
 
 [lints]
 workspace = true

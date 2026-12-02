@@ -1,4 +1,4 @@
-#![cfg(test)]
+#![cfg(all(test, feature = "cycle_enum_use"))]
 //! Advanced tests for accurate IRQ behaviour,
 //! based on the following resources:
 //! - https://wiki.superfamicom.org/timing#interrupts-28

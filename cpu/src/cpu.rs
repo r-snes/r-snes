@@ -1,7 +1,7 @@
 //! Main module for the CPU struct and the enums it uses
 //! to describe state
 
-use crate::{instrs::{instr_tab::*, cycle_registry::CpuCycle}, registers::Registers};
+use super::{instrs::{instr_tab::*, cycle_registry::CpuCycle}, registers::Registers};
 use common::snes_address::SnesAddress;
 use instr_metalang_procmacro::cpu_instr_no_inc_pc;
 
@@ -87,6 +87,7 @@ pub enum CycleResult {
     Internal,
 }
 
+#[cfg(feature = "cycle_enum_use")]
 impl CPU {
     /// Construct a CPU with all registers zeroed
     ///
@@ -244,8 +245,6 @@ impl CPU {
     }
 }
 
-const _: () = assert!(stringify!(cpu::cpu).eq_ignore_ascii_case(module_path!()));
-
 cpu_instr_no_inc_pc!(cpu::cpu::reset {
     meta NO_IRQB; // don't allow IRQ mid-reset
 
@@ -268,7 +267,7 @@ cpu_instr_no_inc_pc!(cpu::cpu::reset {
     cpu.next_fetch = CpuCycle::cpu_instrs_instr_tab_opcode_fetch;
 });
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use crate::{instrs::test_prelude::*, registers::RegisterP};
     use duplicate::duplicate_item;

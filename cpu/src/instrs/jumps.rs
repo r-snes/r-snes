@@ -143,7 +143,7 @@ cpu_instr_no_inc_pc!(cpu::instrs::jumps::rtl {
     cpu.registers.PC = cpu.registers.PC.wrapping_add(1);
 });
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use crate::instrs::test_prelude::*;
 

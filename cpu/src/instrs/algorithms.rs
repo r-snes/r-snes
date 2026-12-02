@@ -1,5 +1,7 @@
-use crate::reg::Reg;
-use crate::registers::RegisterP;
+// #![cfg(feature = "cycle_enum_use")] // shouldn't be needed to generate cycles
+
+use super::super::reg::Reg;
+use super::super::registers::RegisterP;
 
 pub fn set_nz<T: Reg>(val: T, p: &mut RegisterP) {
     p.Z = val.is_zero();

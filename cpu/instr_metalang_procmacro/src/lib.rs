@@ -149,17 +149,22 @@ pub(crate) fn cpu_instr2(input: TokenStream, inc_pc: bool) -> TokenStream {
         }
     };
 
-    // wrap the generated instruction in a submodule for it to be easier
-    // to expand using cargo_expand
-    quote! {
-        pub(crate) use #name::*;
-        pub(crate) mod #name {
-            const _: () = assert!(module_path!().eq_ignore_ascii_case(#mod_path_lit));
-            use super::*;
-            use crate::instrs::prelude::*;
+    cfg_select! {
+        feature = "generate_code" => quote! {
+            // wrap the generated instruction in a submodule for it to be easier
+            // to expand using cargo_expand
+            #[cfg(feature = "cycle_enum_use")]
+            pub(crate) use #name::*;
+            #[cfg(feature = "cycle_enum_use")]
+            pub(crate) mod #name {
+                const _: () = assert!(module_path!().eq_ignore_ascii_case(#mod_path_lit));
+                use super::*;
+                use crate::instrs::prelude::*;
 
-            #cycle_funcs
-        }
+                #cycle_funcs
+            }
+        },
+        _ => quote!{},
     }
 }
 

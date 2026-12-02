@@ -138,11 +138,11 @@ duplicate! {
     });
 }
 
-pub(crate) use stp::*;
 pub(crate) mod stp {
-    use crate::instrs::prelude::*;
+    use super::super::prelude::*;
 
     register_cpu_cycle!(cpu::instrs::uncategorised::stp::stp_cyc1);
+    #[cfg(feature = "cycle_enum_use")]
     pub(crate) fn stp_cyc1(cpu: &mut CPU, _irqb: bool) -> (CycleResult, CpuCycle) {
         cpu.state = crate::cpu::CPUState::Stopped;
 
@@ -151,7 +151,7 @@ pub(crate) mod stp {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use crate::{instrs::test_prelude::*, registers::RegisterP};
 

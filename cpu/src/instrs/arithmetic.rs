@@ -1,3 +1,4 @@
+// #[cfg(feature = "cycle_enum_use")]
 use super::algorithms;
 use duplicate::{duplicate, duplicate_item};
 use instr_metalang_procmacro::cpu_instr;
@@ -17,6 +18,7 @@ pub(crate) mod DUP1_name {
 
     // we write a `use` instead of using DUP1_algo directly because it
     // doesn't substitute properly in the nested `duplicate!` call below
+    // #[cfg(feature = "cycle_enum_use")]
     use algorithms::DUP1_name as algo;
 
     // duplicate for all addressing modes of these instructions
@@ -205,7 +207,7 @@ duplicate! {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod tests {
     use crate::{instrs::test_prelude::*, registers::RegisterP};
 

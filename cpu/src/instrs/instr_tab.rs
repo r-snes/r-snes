@@ -1,8 +1,13 @@
-use crate::cpu::{CPU, CycleResult};
-use crate::instrs::cycle_registry::CpuCycle;
-use common::snes_address::SnesAddress;
 use instr_metalang_procmacro::register_cpu_cycle;
 
+#[cfg(feature = "cycle_enum_use")]
+use crate::cpu::{CPU, CycleResult};
+#[cfg(feature = "cycle_enum_use")]
+use crate::instrs::cycle_registry::CpuCycle;
+#[cfg(feature = "cycle_enum_use")]
+use common::snes_address::SnesAddress;
+
+#[cfg(feature = "cycle_enum_use")]
 pub(crate) fn opcode_fetch(cpu: &mut CPU, _irqb: bool) -> (CycleResult, CpuCycle) {
     cpu.addr_bus = SnesAddress {
         bank: cpu.registers.PB,
@@ -13,11 +18,13 @@ pub(crate) fn opcode_fetch(cpu: &mut CPU, _irqb: bool) -> (CycleResult, CpuCycle
 }
 register_cpu_cycle!(cpu::instrs::instr_tab::opcode_fetch);
 
+#[cfg(feature = "cycle_enum_use")]
 pub(crate) fn opcode_dispatch(cpu: &mut CPU, irqb: bool) -> (CycleResult, CpuCycle) {
     INSTR_CYC1[cpu.data_bus as usize].cycle(cpu, irqb)
 }
 register_cpu_cycle!(cpu::instrs::instr_tab::opcode_dispatch);
 
+#[cfg(feature = "cycle_enum_use")]
 const INSTR_CYC1: [CpuCycle; 256] = [
     /* 00 */ CpuCycle::cpu_instrs_interrupts_brk_brk_cyc1,
     /* 01 */ CpuCycle::cpu_instrs_arithmetic_ora_dxind_dxind_cyc1,

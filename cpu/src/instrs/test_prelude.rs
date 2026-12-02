@@ -1,3 +1,4 @@
+#![cfg(feature = "cycle_enum_use")] // shouldn't be needed to generate cycles
 //! Module which contains required imports and utility
 //! function for writing unit tests for CPU instructions
 //!

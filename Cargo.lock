@@ -824,6 +824,7 @@ name = "cpu"
 version = "0.1.0"
 dependencies = [
  "common",
+ "cycle_registry",
  "duplicate",
  "instr_metalang_procmacro",
 ]
@@ -854,6 +855,15 @@ name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+
+[[package]]
+name = "cycle_registry"
+version = "0.1.0"
+dependencies = [
+ "common",
+ "duplicate",
+ "instr_metalang_procmacro",
+]
 
 [[package]]
 name = "derive_aliases"

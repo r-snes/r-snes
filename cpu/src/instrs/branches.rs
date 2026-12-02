@@ -47,7 +47,7 @@ cpu_instr_no_inc_pc!(cpu::instrs::branches::brl {
     meta END_CYCLE Internal;
 });
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycle_enum_use"))]
 mod test {
     #![expect(
         clippy::nonminimal_bool,
