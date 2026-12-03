@@ -204,6 +204,10 @@ impl RSnesCore {
                             map: _,
                             header: _,
                             sram,
+                            // Not saved: the only emulated chip (OBC1) keeps
+                            // its state in S-RAM. A chip with state of its own
+                            // must be saved here when it is added.
+                            chip: _,
                         },
                     io,
                 },
