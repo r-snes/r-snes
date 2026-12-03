@@ -10,4 +10,41 @@
 
 [general]
 # Available values: all below + "rom_info"
-pause_when = ["navbar", "perm_request", "error_popup", "save_state", "config_info"]
+pause_when = [
+    "navbar",
+    "perm_request",
+    "error_popup",
+    "save_state",
+    "config_info",
+]
+
+# Keybinds: each action lists the inputs that trigger it, any of them works.
+# An action left out keeps its default inputs, and [] unbinds it.
+# Names are case-insensitive. An input is one of:
+# - a keyboard key, by its SDL name: "D", "Return", "Right Shift", "Space",
+#   "Up", "F2", "Keypad 4"..., optionally with Ctrl: "Ctrl+L"
+# - a mouse button: "Mouse:Left", "Mouse:Middle", "Mouse:Right", "Mouse:X1", "Mouse:X2"
+# - a controller button, by its SDL name, named after its place on an Xbox
+#   controller: "Pad:a" (bottom), "Pad:b" (right), "Pad:x" (left), "Pad:y" (top),
+#   "Pad:back", "Pad:guide", "Pad:start", "Pad:leftshoulder", "Pad:rightshoulder",
+#   "Pad:leftstick" and "Pad:rightstick" (stick clicks), "Pad:dpup", "Pad:dpdown",
+#   "Pad:dpleft", "Pad:dpright", "Pad:misc1", "Pad:paddle1" to "Pad:paddle4", "Pad:touchpad"
+# - a stick or trigger pushed one way, by its SDL axis name followed by + or -:
+#   "Pad:leftx-" (left stick left), "Pad:leftx+" (right), "Pad:lefty-" (up),
+#   "Pad:lefty+" (down), the same with "rightx" and "righty" for the right
+#   stick, and "Pad:lefttrigger+", "Pad:righttrigger+" for the triggers
+
+# The SNES controller in the first port
+[input.player1]
+up = ["Up", "Pad:dpup", "Pad:lefty-"]
+down = ["Down", "Pad:dpdown", "Pad:lefty+"]
+left = ["Left", "Pad:dpleft", "Pad:leftx-"]
+right = ["Right", "Pad:dpright", "Pad:leftx+"]
+a = ["D", "Pad:b"]
+b = ["S", "Pad:a"]
+x = ["Z", "Pad:y"]
+y = ["Q", "Pad:x"]
+l = ["A", "Pad:leftshoulder"]
+r = ["E", "Pad:rightshoulder"]
+start = ["Return", "Pad:start"]
+select = ["Right Shift", "Pad:back"]
