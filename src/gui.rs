@@ -18,7 +18,7 @@ use sdl2::rect::Rect;
 use sdl2::render::{Canvas, Texture};
 use sdl2::video::Window;
 
-use ppu::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
+use ppu::constants::{FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH};
 
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
@@ -188,7 +188,7 @@ fn picker_entry(ctx: &egui::Context, states: &GameSaveStates, slot: usize) -> Pi
             file_size: *file_size,
             screen: ctx.load_texture(
                 format!("save state slot {slot}"),
-                egui::ColorImage::from_rgb([SCREEN_WIDTH, SCREEN_HEIGHT], &screen[..]),
+                egui::ColorImage::from_rgb([FRAMEBUFFER_WIDTH, SCREEN_HEIGHT], &screen[..]),
                 // Sharp pixels when the thumbnail is larger than the SNES
                 // screen, smooth ones when it is smaller.
                 egui::TextureOptions {
@@ -701,7 +701,7 @@ impl Gui {
             let texture = texture_creator
                 .create_texture_streaming(
                     PixelFormatEnum::RGB24,
-                    SCREEN_WIDTH as u32,
+                    FRAMEBUFFER_WIDTH as u32,
                     SCREEN_HEIGHT as u32,
                 )
                 .map_err(|e| e.to_string())?;
@@ -710,7 +710,7 @@ impl Gui {
 
         let texture = self.framebuffer_texture.as_mut().unwrap();
         texture
-            .update(None, framebuffer, SCREEN_WIDTH * 3)
+            .update(None, framebuffer, FRAMEBUFFER_WIDTH * 3)
             .map_err(|e| e.to_string())?;
 
         let canvas = &mut self.canvas;
@@ -890,7 +890,7 @@ mod tests {
             *file_size,
             std::fs::metadata(states.slot_path(1)).unwrap().len()
         );
-        assert_eq!(screen.size(), [SCREEN_WIDTH, SCREEN_HEIGHT]);
+        assert_eq!(screen.size(), [FRAMEBUFFER_WIDTH, SCREEN_HEIGHT]);
         assert_eq!((first.slot, first.name.as_str()), (1, ""));
         assert!(!first.locked && !first.latest);
 

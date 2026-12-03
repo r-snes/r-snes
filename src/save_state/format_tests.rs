@@ -21,13 +21,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Format version of the committed save state.
-const FIXTURE_VERSION: u32 = 1;
+const FIXTURE_VERSION: u32 = 2;
 
 /// A save state of format [`FIXTURE_VERSION`], made by `write_format_fixture`.
-const FIXTURE: &[u8] = include_bytes!("fixtures/format-1.rsnes-state");
+const FIXTURE: &[u8] = include_bytes!("fixtures/format-2.rsnes-state");
 
 /// What [`FIXTURE`] decodes to, see [`describe`].
-const EXPECTED: &str = include_str!("fixtures/format-1.json");
+const EXPECTED: &str = include_str!("fixtures/format-2.json");
 
 /// Arrays longer than this are written as their length and CRC32.
 const MAX_ARRAY_LENGTH: usize = 32;

@@ -169,7 +169,7 @@ fn main() {
     let mut texture = texture_creator
         .create_texture_streaming(
             PixelFormatEnum::RGB24,
-            SCREEN_WIDTH as u32,
+            FRAMEBUFFER_WIDTH as u32,
             SCREEN_HEIGHT as u32,
         )
         .unwrap();
@@ -189,7 +189,7 @@ fn main() {
         }
 
         texture
-            .update(None, &renderer.presented()[..], SCREEN_WIDTH * 3)
+            .update(None, &renderer.presented()[..], FRAMEBUFFER_WIDTH * 3)
             .unwrap();
         canvas.copy(&texture, None, None).unwrap();
         canvas.present();

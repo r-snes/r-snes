@@ -833,10 +833,10 @@ mod tests {
 
         tick_core(&mut rsnes, HBLANK_START_DOT as u64 * 4);
 
-        let row0 = &rsnes.ppu_renderer.framebuffer[..SCREEN_WIDTH * 3];
+        let row0 = &rsnes.ppu_renderer.framebuffer[..FRAMEBUFFER_WIDTH * 3];
         assert!(row0.iter().all(|&b| b == 0), "scanline 1 drew row 0");
 
-        let row1 = &rsnes.ppu_renderer.framebuffer[SCREEN_WIDTH * 3..SCREEN_WIDTH * 6];
+        let row1 = &rsnes.ppu_renderer.framebuffer[FRAMEBUFFER_WIDTH * 3..FRAMEBUFFER_WIDTH * 6];
         assert!(row1.iter().all(|&b| b == 0xFF), "row 1 untouched");
     }
 

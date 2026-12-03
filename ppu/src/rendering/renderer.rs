@@ -3,7 +3,8 @@
 //! Each scanline starts with the backdrop color (CGRAM entry 0), then the BG mode
 //! renderer and the sprites draw on top through a per-column z-buffer.
 //! Force blank outputs black and INIDISP brightness is applied to every pixel.
-//! The framebuffer is double-buffered: the PPU writes to the back buffer,
+//! The framebuffer is 512 half-pixels wide: outside hires, both halves of a pixel are the same.
+//! It is double-buffered: the PPU writes to the back buffer,
 //! the GUI reads the front one.
 
 use crate::constants::*;
@@ -11,7 +12,7 @@ use crate::ppu::PPU;
 use crate::vram::RawVRAM;
 
 /// Raw byte array of the framebuffer in RGB888
-pub type RawFramebuffer = [u8; SCREEN_WIDTH * SCREEN_HEIGHT * 3];
+pub type RawFramebuffer = [u8; FRAMEBUFFER_WIDTH * SCREEN_HEIGHT * 3];
 
 // ============================================================
 // Z-order (priority) scale. Higher = closer to the front.
@@ -215,8 +216,8 @@ impl Renderer {
     /// Creates a renderer with black buffers.
     pub fn new() -> Self {
         Self {
-            framebuffer: Box::new([0; SCREEN_WIDTH * SCREEN_HEIGHT * 3]),
-            presented: Box::new([0; SCREEN_WIDTH * SCREEN_HEIGHT * 3]),
+            framebuffer: Box::new([0; FRAMEBUFFER_WIDTH * SCREEN_HEIGHT * 3]),
+            presented: Box::new([0; FRAMEBUFFER_WIDTH * SCREEN_HEIGHT * 3]),
             main_line: Self::blank_line(),
             sub_line: Self::blank_line(),
         }
@@ -565,7 +566,8 @@ impl Renderer {
             };
 
             let (r, g, b) = Self::apply_brightness(out, brightness);
-            self.set_pixel(x, y, r, g, b);
+            self.set_pixel(2 * x, y, r, g, b);
+            self.set_pixel(2 * x + 1, y, r, g, b);
         }
     }
 
@@ -626,16 +628,16 @@ impl Renderer {
         (r8, g8, b8)
     }
 
-    /// Writes an RGB pixel to the back buffer, ignoring the z-buffer.
+    /// Writes an RGB half-pixel to the back buffer at column `x` (0-511), ignoring the z-buffer.
     pub fn set_pixel(&mut self, x: usize, y: usize, r: u8, g: u8, b: u8) {
-        let index = (y * SCREEN_WIDTH + x) * 3;
+        let index = (y * FRAMEBUFFER_WIDTH + x) * 3;
         self.framebuffer[index] = r;
         self.framebuffer[index + 1] = g;
         self.framebuffer[index + 2] = b;
     }
 
     fn render_full_black(&mut self, y: usize) {
-        for x in 0..SCREEN_WIDTH {
+        for x in 0..FRAMEBUFFER_WIDTH {
             self.set_pixel(x, y, 0, 0, 0);
         }
     }
@@ -645,7 +647,7 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::ppu::PPU;
-    use crate::test_utils::{fb_pixel, fill_tilemap, set_color};
+    use crate::test_utils::{fb_half_pixel, fb_pixel, fill_tilemap, set_color};
 
     // Mode 1 z-order of low priority BG1 and BG2 tiles.
     const BG1_LOW: Priority = Priority::new(8);
@@ -752,12 +754,12 @@ mod tests {
         assert_eq!(renderer.framebuffer[5], 0x33);
     }
 
-    /// set_pixel at (0, 1) must write at byte offset SCREEN_WIDTH * 3.
+    /// set_pixel at (0, 1) must write at byte offset FRAMEBUFFER_WIDTH * 3.
     #[test]
     fn test_set_pixel_x0_y1_offset() {
         let mut renderer = Renderer::new();
         renderer.set_pixel(0, 1, 0xAA, 0xBB, 0xCC);
-        let idx = SCREEN_WIDTH * 3;
+        let idx = FRAMEBUFFER_WIDTH * 3;
         assert_eq!(renderer.framebuffer[idx], 0xAA);
         assert_eq!(renderer.framebuffer[idx + 1], 0xBB);
         assert_eq!(renderer.framebuffer[idx + 2], 0xCC);
@@ -769,8 +771,8 @@ mod tests {
         let mut renderer = Renderer::new();
         renderer.set_pixel(5, 3, 0xFF, 0xFF, 0xFF);
         // pixel at (4, 3) and (6, 3) must stay black
-        let left = (3 * SCREEN_WIDTH + 4) * 3;
-        let right = (3 * SCREEN_WIDTH + 6) * 3;
+        let left = (3 * FRAMEBUFFER_WIDTH + 4) * 3;
+        let right = (3 * FRAMEBUFFER_WIDTH + 6) * 3;
         assert_eq!(renderer.framebuffer[left], 0);
         assert_eq!(renderer.framebuffer[right], 0);
     }
@@ -950,7 +952,7 @@ mod tests {
         }
         let ppu = make_ppu_with_mode(1, true, 15);
         renderer.render_scanline(&ppu, 0);
-        for x in 0..SCREEN_WIDTH {
+        for x in 0..FRAMEBUFFER_WIDTH {
             let idx = x * 3;
             assert_eq!(renderer.framebuffer[idx], 0, "R not black at x={}", x);
             assert_eq!(renderer.framebuffer[idx + 1], 0, "G not black at x={}", x);
@@ -968,6 +970,27 @@ mod tests {
         let ppu = make_ppu_with_mode(1, true, 15);
         renderer.render_scanline(&ppu, 1); // blank scanline 1, scanline 0 must be untouched
         assert_eq!(renderer.framebuffer[0], 0xFF);
+    }
+
+    // ============================================================
+    // Half-pixels
+    // ============================================================
+
+    // Outside hires, a pixel fills its 2 half-pixels: columns 2x and 2x + 1.
+    #[test]
+    fn test_pixel_fills_both_halves() {
+        let mut r = Renderer::new();
+        let mut ppu = make_ppu();
+        setup_bg1_uniform(&mut ppu, 0x001F);
+        ppu.write(0x212C, 0x01); // TM: BG1
+        ppu.vram.memory[0x1001] = 0x0080; // row 1 (scanline 1): only x = 0 is opaque
+        r.render_scanline(&ppu, 0);
+
+        let red = Renderer::apply_brightness(0x001F, 15);
+        assert_eq!(fb_half_pixel(&r, 0, 0), red);
+        assert_eq!(fb_half_pixel(&r, 1, 0), red);
+        assert_eq!(fb_half_pixel(&r, 2, 0), (0, 0, 0));
+        assert_eq!(fb_half_pixel(&r, 3, 0), (0, 0, 0));
     }
 
     // ============================================================

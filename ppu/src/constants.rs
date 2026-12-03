@@ -7,6 +7,8 @@ pub const CGRAM_SIZE: usize = 512;
 
 /// Screen width in pixels.
 pub const SCREEN_WIDTH: usize = 256;
+/// Framebuffer width: each screen pixel is 2 half-pixels, for the 512-pixel hires modes.
+pub const FRAMEBUFFER_WIDTH: usize = SCREEN_WIDTH * 2;
 /// Screen height in pixels (without overscan).
 pub const SCREEN_HEIGHT: usize = 224;
 

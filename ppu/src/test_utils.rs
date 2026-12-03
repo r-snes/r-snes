@@ -3,7 +3,7 @@
 // Test helpers: left out of the coverage report.
 #![cfg(not(tarpaulin_include))]
 
-use crate::constants::SCREEN_WIDTH;
+use crate::constants::FRAMEBUFFER_WIDTH;
 use crate::ppu::PPU;
 use crate::rendering::renderer::Renderer;
 
@@ -48,8 +48,19 @@ pub fn set_color(ppu: &mut PPU, entry: u8, color: u16) {
     ppu.write(0x2122, (color >> 8) as u8);
 }
 
-// RGB of the framebuffer pixel at (x, y).
-pub fn fb_pixel(r: &Renderer, x: usize, y: usize) -> (u8, u8, u8) {
-    let i = (y * SCREEN_WIDTH + x) * 3;
+// RGB of the framebuffer half-pixel at column `x` (0-511), row `y`.
+pub fn fb_half_pixel(r: &Renderer, x: usize, y: usize) -> (u8, u8, u8) {
+    let i = (y * FRAMEBUFFER_WIDTH + x) * 3;
     (r.framebuffer[i], r.framebuffer[i + 1], r.framebuffer[i + 2])
+}
+
+// RGB of the screen pixel at (x, y). Outside hires, both half-pixels must be the same.
+pub fn fb_pixel(r: &Renderer, x: usize, y: usize) -> (u8, u8, u8) {
+    let left = fb_half_pixel(r, 2 * x, y);
+    assert_eq!(
+        left,
+        fb_half_pixel(r, 2 * x + 1, y),
+        "half-pixels of ({x}, {y}) differ"
+    );
+    left
 }
