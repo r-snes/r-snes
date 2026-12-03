@@ -41,6 +41,8 @@ impl LoadedConfig {
 pub struct RSnesConfig {
     /// simpler general options
     pub general: GeneralConfig,
+    /// the inputs of the SNES controllers
+    pub input: input::InputConfig,
 }
 
 #[derive(Deserialize)]
