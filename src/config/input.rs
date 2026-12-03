@@ -287,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_of_input_parses() {
+    fn test_every_kind_of_input_parses() {
         assert_eq!(parse("D"), InputBinding::key(Keycode::D));
         assert_eq!(parse("Right Shift"), InputBinding::key(Keycode::RShift));
         assert_eq!(parse("Return"), InputBinding::key(Keycode::Return));
@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn names_ignore_case() {
+    fn test_names_ignore_case() {
         assert_eq!(parse("d"), parse("D"));
         assert_eq!(parse("right shift"), parse("Right Shift"));
         assert_eq!(parse("ctrl+l"), parse("Ctrl+L"));
@@ -322,13 +322,13 @@ mod tests {
     }
 
     #[test]
-    fn plus_is_a_key_too() {
+    fn test_plus_is_a_key_too() {
         assert_eq!(parse("+"), InputBinding::key(Keycode::Plus));
         assert_eq!(parse("Ctrl++"), InputBinding::ctrl(Keycode::Plus));
     }
 
     #[test]
-    fn unknown_inputs_are_refused() {
+    fn test_unknown_inputs_are_refused() {
         for text in [
             "",
             "Foo",
@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn inputs_are_written_as_they_are_read() {
+    fn test_inputs_are_written_as_they_are_read() {
         let player = PlayerInput::default();
         let defaults = PlayerInput::BUTTONS.iter().flat_map(|&button| player.inputs(button));
         let others = [
@@ -366,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn inputs_are_written_with_sdl_names() {
+    fn test_inputs_are_written_with_sdl_names() {
         let written = |text: &str| parse(text).to_string();
         assert_eq!(written("right shift"), "Right Shift");
         assert_eq!(written("ctrl+l"), "Ctrl+L");
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn a_left_out_button_keeps_its_defaults() {
+    fn test_a_left_out_button_keeps_its_defaults() {
         let config: RSnesConfig = toml::from_str(
             "[input.player1]
 a = [\"K\", \"Mouse:Left\"]
@@ -399,7 +399,7 @@ b = []
     }
 
     #[test]
-    fn a_bad_input_is_a_config_error() {
+    fn test_a_bad_input_is_a_config_error() {
         let error = toml::from_str::<RSnesConfig>(
             "[input.player1]
 a = [\"Pad:q\"]
@@ -418,7 +418,7 @@ turbo = []
     }
 
     #[test]
-    fn every_button_is_found_from_its_inputs() {
+    fn test_every_button_is_found_from_its_inputs() {
         let player = PlayerInput::default();
         for button in PlayerInput::BUTTONS {
             for &input in player.inputs(button) {
