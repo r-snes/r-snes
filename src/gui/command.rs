@@ -1,4 +1,4 @@
-use egui_sdl2::sdl2::keyboard::{Keycode, Mod};
+use egui_sdl2::sdl2::keyboard::{Keycode as SdlKeycode, Mod as SdlMod};
 
 use crate::gui::command::Command::ToggleConfigErrors;
 
@@ -49,30 +49,30 @@ pub enum Command {
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub struct Shortcut {
     ctrl: bool,
-    key: Keycode,
+    key: SdlKeycode,
 }
 
 impl Shortcut {
-    const fn plain(key: Keycode) -> Self {
+    const fn plain(key: SdlKeycode) -> Self {
         Self { ctrl: false, key }
     }
 
-    const fn ctrl(key: Keycode) -> Self {
+    const fn ctrl(key: SdlKeycode) -> Self {
         Self { ctrl: true, key }
     }
 
     /// Whether this key press triggers the shortcut. Ctrl must match exactly
     /// and Alt must be released, so e.g. Ctrl+R doesn't trigger R.
-    pub fn matches(self, key: Keycode, keymod: Mod) -> bool {
-        let ctrl = keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD);
-        let alt = keymod.intersects(Mod::LALTMOD | Mod::RALTMOD);
+    pub fn matches(self, key: SdlKeycode, keymod: SdlMod) -> bool {
+        let ctrl = keymod.intersects(SdlMod::LCTRLMOD | SdlMod::RCTRLMOD);
+        let alt = keymod.intersects(SdlMod::LALTMOD | SdlMod::RALTMOD);
         key == self.key && ctrl == self.ctrl && !alt
     }
 
     /// Human-readable form shown next to menu entries, e.g. `Ctrl+L`.
     pub fn label(self) -> String {
         let key = match self.key {
-            Keycode::Escape => "Esc".to_owned(),
+            SdlKeycode::Escape => "Esc".to_owned(),
             key => key.name(),
         };
         if self.ctrl {
@@ -106,27 +106,27 @@ impl Command {
 
     pub fn shortcut(self) -> Shortcut {
         match self {
-            Command::OpenRom => Shortcut::ctrl(Keycode::L),
-            Command::CloseRom => Shortcut::plain(Keycode::Escape),
-            Command::Quit => Shortcut::ctrl(Keycode::Q),
-            Command::Reset => Shortcut::ctrl(Keycode::R),
-            Command::TogglePause => Shortcut::plain(Keycode::P),
-            Command::ToggleRomInfo => Shortcut::plain(Keycode::F1),
-            Command::QuickSaveState => Shortcut::plain(Keycode::F2),
-            Command::LoadLatestState => Shortcut::plain(Keycode::F3),
-            Command::UndoLoadState => Shortcut::ctrl(Keycode::F3),
-            Command::ChooseSaveState => Shortcut::plain(Keycode::F4),
-            Command::ReloadConfig => Shortcut::ctrl(Keycode::T),
-            Command::ToggleConfigErrors => Shortcut::ctrl(Keycode::E),
+            Command::OpenRom => Shortcut::ctrl(SdlKeycode::L),
+            Command::CloseRom => Shortcut::plain(SdlKeycode::Escape),
+            Command::Quit => Shortcut::ctrl(SdlKeycode::Q),
+            Command::Reset => Shortcut::ctrl(SdlKeycode::R),
+            Command::TogglePause => Shortcut::plain(SdlKeycode::P),
+            Command::ToggleRomInfo => Shortcut::plain(SdlKeycode::F1),
+            Command::QuickSaveState => Shortcut::plain(SdlKeycode::F2),
+            Command::LoadLatestState => Shortcut::plain(SdlKeycode::F3),
+            Command::UndoLoadState => Shortcut::ctrl(SdlKeycode::F3),
+            Command::ChooseSaveState => Shortcut::plain(SdlKeycode::F4),
+            Command::ReloadConfig => Shortcut::ctrl(SdlKeycode::T),
+            Command::ToggleConfigErrors => Shortcut::ctrl(SdlKeycode::E),
             #[cfg(feature = "plugins")]
-            Command::LoadPlugin => Shortcut::ctrl(Keycode::P),
+            Command::LoadPlugin => Shortcut::ctrl(SdlKeycode::P),
             #[cfg(feature = "plugins")]
-            Command::RunPluginDefault => Shortcut::plain(Keycode::R),
+            Command::RunPluginDefault => Shortcut::plain(SdlKeycode::R),
         }
     }
 
     /// The command bound to this key press, if any.
-    pub fn from_key(key: Keycode, keymod: Mod) -> Option<Command> {
+    pub fn from_key(key: SdlKeycode, keymod: SdlMod) -> Option<Command> {
         Self::ALL
             .iter()
             .copied()
@@ -182,24 +182,28 @@ mod tests {
     fn every_command_is_reachable_from_its_shortcut() {
         for &cmd in Command::ALL {
             let Shortcut { ctrl, key } = cmd.shortcut();
-            let keymod = if ctrl { Mod::LCTRLMOD } else { Mod::NOMOD };
+            let keymod = if ctrl {
+                SdlMod::LCTRLMOD
+            } else {
+                SdlMod::NOMOD
+            };
             assert_eq!(Command::from_key(key, keymod), Some(cmd));
         }
     }
 
     #[test]
     fn modifiers_must_match_exactly() {
-        assert_eq!(Command::from_key(Keycode::L, Mod::NOMOD), None);
+        assert_eq!(Command::from_key(SdlKeycode::L, SdlMod::NOMOD), None);
         assert_eq!(
-            Command::from_key(Keycode::L, Mod::RCTRLMOD),
+            Command::from_key(SdlKeycode::L, SdlMod::RCTRLMOD),
             Some(Command::OpenRom)
         );
         assert_eq!(
-            Command::from_key(Keycode::L, Mod::LCTRLMOD | Mod::LALTMOD),
+            Command::from_key(SdlKeycode::L, SdlMod::LCTRLMOD | SdlMod::LALTMOD),
             None
         );
         assert_eq!(
-            Command::from_key(Keycode::P, Mod::NOMOD),
+            Command::from_key(SdlKeycode::P, SdlMod::NOMOD),
             Some(Command::TogglePause)
         );
     }
@@ -207,16 +211,16 @@ mod tests {
     #[test]
     fn ctrl_r_maps_to_reset_instead_of_plugin_action() {
         assert_eq!(
-            Command::from_key(Keycode::R, Mod::LCTRLMOD),
+            Command::from_key(SdlKeycode::R, SdlMod::LCTRLMOD),
             Some(Command::Reset)
         );
         assert_eq!(
-            Command::from_key(Keycode::R, Mod::RCTRLMOD),
+            Command::from_key(SdlKeycode::R, SdlMod::RCTRLMOD),
             Some(Command::Reset)
         );
         #[cfg(feature = "plugins")]
         assert_eq!(
-            Command::from_key(Keycode::R, Mod::NOMOD),
+            Command::from_key(SdlKeycode::R, SdlMod::NOMOD),
             Some(Command::RunPluginDefault)
         );
     }
@@ -245,11 +249,11 @@ mod tests {
     #[test]
     fn f3_loads_the_latest_state_and_ctrl_f3_undoes_a_load() {
         assert_eq!(
-            Command::from_key(Keycode::F3, Mod::NOMOD),
+            Command::from_key(SdlKeycode::F3, SdlMod::NOMOD),
             Some(Command::LoadLatestState)
         );
         assert_eq!(
-            Command::from_key(Keycode::F3, Mod::RCTRLMOD),
+            Command::from_key(SdlKeycode::F3, SdlMod::RCTRLMOD),
             Some(Command::UndoLoadState)
         );
     }

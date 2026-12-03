@@ -6,7 +6,7 @@ use ppu::constants::*;
 use ppu::ppu::PPU;
 use ppu::rendering::renderer::Renderer;
 
-use sdl2::pixels::PixelFormatEnum;
+use sdl2::pixels::PixelFormatEnum as SdlPixelFormatEnum;
 
 fn main() {
     let mut ppu = PPU::new();
@@ -168,7 +168,7 @@ fn main() {
 
     let mut texture = texture_creator
         .create_texture_streaming(
-            PixelFormatEnum::RGB24,
+            SdlPixelFormatEnum::RGB24,
             SCREEN_WIDTH as u32,
             SCREEN_HEIGHT as u32,
         )

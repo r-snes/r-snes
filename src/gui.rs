@@ -13,14 +13,14 @@ use std::path::PathBuf;
 
 use egui_sdl2::canvas::EguiCanvas;
 use egui_sdl2::{egui, sdl2};
-use sdl2::audio::{AudioQueue, AudioSpecDesired};
-use sdl2::controller::GameController;
-use sdl2::event::{Event as SdlEvent, WindowEvent};
-use sdl2::keyboard::Keycode;
-use sdl2::pixels::Color;
-use sdl2::rect::Rect;
-use sdl2::render::{Canvas, Texture};
-use sdl2::video::Window;
+use sdl2::audio::{AudioQueue as SdlAudioQueue, AudioSpecDesired as SdlAudioSpecDesired};
+use sdl2::controller::GameController as SdlGameController;
+use sdl2::event::{Event as SdlEvent, WindowEvent as SdlWindowEvent};
+use sdl2::keyboard::Keycode as SdlKeycode;
+use sdl2::pixels::Color as SdlColor;
+use sdl2::rect::Rect as SdlRect;
+use sdl2::render::{Canvas as SdlCanvas, Texture as SdlTexture};
+use sdl2::video::Window as SdlWindow;
 
 use ppu::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
@@ -41,7 +41,7 @@ use state::PendingPlugin;
 pub struct Gui {
     _sdl_ctx: sdl2::Sdl,
     /// The window's canvas. The game and egui are both drawn on it.
-    canvas: Canvas<Window>,
+    canvas: SdlCanvas<SdlWindow>,
     egui_canvas: EguiCanvas,
     event_pump: sdl2::EventPump,
 
@@ -49,14 +49,14 @@ pub struct Gui {
     /// i16 at the DSP's native 32 kHz (`Apu::drain_samples` format), so no
     /// resampling or format conversion happens anywhere in between.
     /// Opened paused; call `audio_play` to start output.
-    audio_queue: AudioQueue<i16>,
+    audio_queue: SdlAudioQueue<i16>,
 
-    framebuffer_texture: Option<Texture>,
+    framebuffer_texture: Option<SdlTexture>,
     /// Persistent overlay state — survives across frames.
     state: GuiState,
 
     _controller_subsystem: sdl2::GameControllerSubsystem,
-    controller: Option<GameController>,
+    controller: Option<SdlGameController>,
     /// Which stick and trigger directions are held past the deadzone.
     held_axes: input::HeldAxes,
 }
@@ -218,7 +218,7 @@ fn picker_entry(ctx: &egui::Context, states: &GameSaveStates, slot: usize) -> Pi
 ///
 /// The result never overlaps the bar. `None` when no space is left
 /// (e.g. a minimised window).
-fn game_rect(width: u32, height: u32, menu_bar: u32) -> Option<Rect> {
+fn game_rect(width: u32, height: u32, menu_bar: u32) -> Option<SdlRect> {
     let avail_height = height.checked_sub(menu_bar)?;
     if width == 0 || avail_height == 0 {
         return None;
@@ -231,7 +231,7 @@ fn game_rect(width: u32, height: u32, menu_bar: u32) -> Option<Rect> {
 
     let x = (width - w) / 2;
     let y = menu_bar + (avail_height - h) / 2;
-    Some(Rect::new(x as i32, y as i32, w, h))
+    Some(SdlRect::new(x as i32, y as i32, w, h))
 }
 
 #[cfg(not(tarpaulin_include))]
@@ -276,7 +276,7 @@ impl Gui {
         let event_pump = sdl_ctx.event_pump()?;
 
         let audio_subsystem = sdl_ctx.audio()?;
-        let desired = AudioSpecDesired {
+        let desired = SdlAudioSpecDesired {
             freq: Some(32_000), // native S-DSP output rate
             channels: Some(2),  // stereo, interleaved L R
             samples: Some(512), // device buffer: 16 ms — latency vs. underrun
@@ -491,14 +491,14 @@ impl Gui {
 
     /// Moves the picker's selection with the arrows and load with Enter.
     /// Returns whether the key was used.
-    fn drive_save_state_picker(picker: &mut SaveStatePicker, key: Keycode) -> bool {
+    fn drive_save_state_picker(picker: &mut SaveStatePicker, key: SdlKeycode) -> bool {
         let row = SaveStatePicker::COLUMNS as isize;
         match key {
-            Keycode::Left => picker.move_selection(-1),
-            Keycode::Right => picker.move_selection(1),
-            Keycode::Up => picker.move_selection(-row),
-            Keycode::Down => picker.move_selection(row),
-            Keycode::Return | Keycode::KpEnter => picker.load_selected(),
+            SdlKeycode::Left => picker.move_selection(-1),
+            SdlKeycode::Right => picker.move_selection(1),
+            SdlKeycode::Up => picker.move_selection(-row),
+            SdlKeycode::Down => picker.move_selection(row),
+            SdlKeycode::Return | SdlKeycode::KpEnter => picker.load_selected(),
             _ => return false,
         }
         true
@@ -515,7 +515,7 @@ impl Gui {
             // Consuming `WindowEvent::Minimized` to avoid egui-sdl2
             // recomputing its scale to 0x0, which breaks the UI.
             if let SdlEvent::Window {
-                win_event: WindowEvent::Minimized,
+                win_event: SdlWindowEvent::Minimized,
                 ..
             } = event
             {
@@ -592,13 +592,13 @@ impl Gui {
         framebuffer: &ppu::rendering::RawFramebuffer,
         menu_bar: u32,
     ) -> Result<(), String> {
-        use sdl2::pixels::PixelFormatEnum;
+        use sdl2::pixels::PixelFormatEnum as SdlPixelFormatEnum;
 
         if self.framebuffer_texture.is_none() {
             let texture_creator = self.canvas.texture_creator();
             let texture = texture_creator
                 .create_texture_streaming(
-                    PixelFormatEnum::RGB24,
+                    SdlPixelFormatEnum::RGB24,
                     SCREEN_WIDTH as u32,
                     SCREEN_HEIGHT as u32,
                 )
@@ -694,7 +694,7 @@ impl Gui {
         });
         let menu_bar_px = (menu_bar_bottom * ppp + feathering_size).ceil() as u32;
 
-        self.canvas.set_draw_color(Color::RGB(30, 30, 35));
+        self.canvas.set_draw_color(SdlColor::RGB(30, 30, 35));
         self.canvas.clear();
         let _ = self.draw_framebuffer(framebuffer, menu_bar_px);
         self.egui_canvas.paint(&mut self.canvas);
@@ -787,19 +787,25 @@ mod tests {
         let mut picker = test_picker(&egui::Context::default());
 
         for (key, selected) in [
-            (Keycode::Right, 1),
-            (Keycode::Down, 6),
-            (Keycode::Left, 5),
-            (Keycode::Up, 0),
+            (SdlKeycode::Right, 1),
+            (SdlKeycode::Down, 6),
+            (SdlKeycode::Left, 5),
+            (SdlKeycode::Up, 0),
         ] {
             assert!(Gui::drive_save_state_picker(&mut picker, key), "{key}");
             assert_eq!(picker.selected, selected, "after {key}");
         }
-        assert!(Gui::drive_save_state_picker(&mut picker, Keycode::Return));
+        assert!(Gui::drive_save_state_picker(
+            &mut picker,
+            SdlKeycode::Return
+        ));
         assert_eq!(picker.action, Some(SlotAction::Load(1)));
 
         picker.action = None;
-        assert!(Gui::drive_save_state_picker(&mut picker, Keycode::KpEnter));
+        assert!(Gui::drive_save_state_picker(
+            &mut picker,
+            SdlKeycode::KpEnter
+        ));
         assert_eq!(picker.action, Some(SlotAction::Load(1)));
     }
 
@@ -807,7 +813,12 @@ mod tests {
     fn other_keys_are_left_to_the_game() {
         let mut picker = test_picker(&egui::Context::default());
 
-        for key in [Keycode::Z, Keycode::Space, Keycode::Escape, Keycode::F4] {
+        for key in [
+            SdlKeycode::Z,
+            SdlKeycode::Space,
+            SdlKeycode::Escape,
+            SdlKeycode::F4,
+        ] {
             assert!(!Gui::drive_save_state_picker(&mut picker, key), "{key}");
         }
         assert_eq!(picker.selected, 0);

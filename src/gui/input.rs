@@ -2,9 +2,9 @@
 //! of the configuration (see [`crate::config::input`]).
 
 use egui_sdl2::sdl2;
-use sdl2::controller::Axis;
+use sdl2::controller::Axis as SdlAxis;
 use sdl2::event::Event as SdlEvent;
-use sdl2::keyboard::Mod;
+use sdl2::keyboard::Mod as SdlMod;
 
 use super::RSnesEvent;
 use crate::config::RSnesConfig;
@@ -60,7 +60,7 @@ impl AxisPush {
     }
 
     /// The input held while `axis` is pushed this way.
-    fn input(self, axis: Axis) -> Option<InputBinding> {
+    fn input(self, axis: SdlAxis) -> Option<InputBinding> {
         match self {
             Self::Rest => None,
             Self::Negative => Some(InputBinding::axis(axis, false)),
@@ -80,7 +80,7 @@ pub struct HeldAxes {
 impl HeldAxes {
     /// The edges of `axis` moving to `value`: nothing while it stays on the
     /// same side of the deadzone.
-    fn motion(&mut self, axis: Axis, value: i16) -> Vec<InputEdge> {
+    fn motion(&mut self, axis: SdlAxis, value: i16) -> Vec<InputEdge> {
         let now = AxisPush::of(value);
         let before = std::mem::replace(&mut self.pushed[axis as usize], now);
         if before == now {
@@ -106,10 +106,10 @@ pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge>
             keymod,
             ..
         } => {
-            if keymod.intersects(Mod::LALTMOD | Mod::RALTMOD) {
+            if keymod.intersects(SdlMod::LALTMOD | SdlMod::RALTMOD) {
                 return Vec::new();
             }
-            let ctrl = keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD);
+            let ctrl = keymod.intersects(SdlMod::LCTRLMOD | SdlMod::RCTRLMOD);
             vec![InputEdge::press(InputBinding::Key { key, ctrl })]
         }
         SdlEvent::KeyUp {
@@ -149,11 +149,11 @@ pub fn route(edge: InputEdge, config: &RSnesConfig, events: &mut Vec<RSnesEvent>
 mod tests {
     use super::*;
     use crate::gui::SnesButton;
-    use sdl2::controller::Button as PadButton;
-    use sdl2::keyboard::Keycode;
-    use sdl2::mouse::MouseButton;
+    use sdl2::controller::Button as SdlButton;
+    use sdl2::keyboard::Keycode as SdlKeycode;
+    use sdl2::mouse::MouseButton as SdlMouseButton;
 
-    fn key_down(key: Keycode, keymod: Mod) -> SdlEvent {
+    fn key_down(key: SdlKeycode, keymod: SdlMod) -> SdlEvent {
         SdlEvent::KeyDown {
             timestamp: 0,
             window_id: 0,
@@ -164,7 +164,7 @@ mod tests {
         }
     }
 
-    fn key_up(key: Keycode, keymod: Mod) -> SdlEvent {
+    fn key_up(key: SdlKeycode, keymod: SdlMod) -> SdlEvent {
         SdlEvent::KeyUp {
             timestamp: 0,
             window_id: 0,
@@ -175,7 +175,7 @@ mod tests {
         }
     }
 
-    fn pad_down(button: PadButton) -> SdlEvent {
+    fn pad_down(button: SdlButton) -> SdlEvent {
         SdlEvent::ControllerButtonDown {
             timestamp: 0,
             which: 0,
@@ -183,7 +183,7 @@ mod tests {
         }
     }
 
-    fn mouse_down(mouse_btn: MouseButton) -> SdlEvent {
+    fn mouse_down(mouse_btn: SdlMouseButton) -> SdlEvent {
         SdlEvent::MouseButtonDown {
             timestamp: 0,
             window_id: 0,
@@ -195,7 +195,7 @@ mod tests {
         }
     }
 
-    fn axis(axis: Axis, value: i16) -> SdlEvent {
+    fn axis(axis: SdlAxis, value: i16) -> SdlEvent {
         SdlEvent::ControllerAxisMotion {
             timestamp: 0,
             which: 0,
@@ -224,9 +224,9 @@ mod tests {
     #[test]
     fn test_default_inputs_press_and_release_snes_buttons() {
         let events = defaults(&[
-            key_down(Keycode::D, Mod::NOMOD),
-            key_up(Keycode::D, Mod::NOMOD),
-            pad_down(PadButton::A),
+            key_down(SdlKeycode::D, SdlMod::NOMOD),
+            key_up(SdlKeycode::D, SdlMod::NOMOD),
+            pad_down(SdlButton::A),
         ]);
         assert_eq!(
             events,
@@ -241,8 +241,8 @@ mod tests {
     #[test]
     fn test_keys_with_ctrl_or_alt_press_nothing() {
         let events = defaults(&[
-            key_down(Keycode::D, Mod::LCTRLMOD),
-            key_down(Keycode::D, Mod::RALTMOD),
+            key_down(SdlKeycode::D, SdlMod::LCTRLMOD),
+            key_down(SdlKeycode::D, SdlMod::RALTMOD),
         ]);
         assert_eq!(events, []);
     }
@@ -250,8 +250,8 @@ mod tests {
     #[test]
     fn test_a_key_released_with_ctrl_held_still_releases_its_button() {
         let events = defaults(&[
-            key_down(Keycode::D, Mod::NOMOD),
-            key_up(Keycode::D, Mod::LCTRLMOD),
+            key_down(SdlKeycode::D, SdlMod::NOMOD),
+            key_up(SdlKeycode::D, SdlMod::LCTRLMOD),
         ]);
         assert_eq!(
             events,
@@ -267,9 +267,9 @@ mod tests {
         let repeat = SdlEvent::KeyDown {
             timestamp: 0,
             window_id: 0,
-            keycode: Some(Keycode::D),
+            keycode: Some(SdlKeycode::D),
             scancode: None,
-            keymod: Mod::NOMOD,
+            keymod: SdlMod::NOMOD,
             repeat: true,
         };
         assert_eq!(defaults(&[repeat]), []);
@@ -278,11 +278,11 @@ mod tests {
     #[test]
     fn test_an_input_can_press_several_buttons() {
         let mut config = RSnesConfig::default();
-        let middle = InputBinding::Mouse(MouseButton::Middle);
+        let middle = InputBinding::Mouse(SdlMouseButton::Middle);
         config.input.player1.a.push(middle);
         config.input.player1.b.push(middle);
 
-        let events = run(&config, &[mouse_down(MouseButton::Middle)]);
+        let events = run(&config, &[mouse_down(SdlMouseButton::Middle)]);
         assert_eq!(
             events,
             [
@@ -295,11 +295,11 @@ mod tests {
     #[test]
     fn test_sticks_press_and_release_when_crossing_the_deadzone() {
         let events = defaults(&[
-            axis(Axis::LeftX, -20_000),
-            axis(Axis::LeftX, -30_000),
-            axis(Axis::LeftX, 30_000),
-            axis(Axis::LeftX, 1_000),
-            axis(Axis::LeftY, -20_000),
+            axis(SdlAxis::LeftX, -20_000),
+            axis(SdlAxis::LeftX, -30_000),
+            axis(SdlAxis::LeftX, 30_000),
+            axis(SdlAxis::LeftX, 1_000),
+            axis(SdlAxis::LeftY, -20_000),
         ]);
         assert_eq!(
             events,
@@ -316,16 +316,16 @@ mod tests {
     #[test]
     fn test_the_right_stick_and_triggers_are_their_own_inputs() {
         let mut config = RSnesConfig::default();
-        config.input.player1.l = vec![InputBinding::axis(Axis::TriggerLeft, true)];
-        config.input.player1.x = vec![InputBinding::axis(Axis::RightY, false)];
+        config.input.player1.l = vec![InputBinding::axis(SdlAxis::TriggerLeft, true)];
+        config.input.player1.x = vec![InputBinding::axis(SdlAxis::RightY, false)];
 
         let events = run(
             &config,
             &[
-                axis(Axis::RightX, -30_000),
-                axis(Axis::RightY, -30_000),
-                axis(Axis::TriggerLeft, 32_767),
-                axis(Axis::TriggerLeft, 0),
+                axis(SdlAxis::RightX, -30_000),
+                axis(SdlAxis::RightY, -30_000),
+                axis(SdlAxis::TriggerLeft, 32_767),
+                axis(SdlAxis::TriggerLeft, 0),
             ],
         );
         assert_eq!(
@@ -344,8 +344,8 @@ mod tests {
         let events = run(
             &config,
             &[
-                key_down(Keycode::D, Mod::NOMOD),
-                key_down(Keycode::K, Mod::NOMOD),
+                key_down(SdlKeycode::D, SdlMod::NOMOD),
+                key_down(SdlKeycode::K, SdlMod::NOMOD),
             ],
         );
         assert_eq!(events, [RSnesEvent::ButtonDown(SnesButton::A)]);

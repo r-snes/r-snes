@@ -19,9 +19,9 @@ use std::fmt;
 use std::str::FromStr;
 
 use egui_sdl2::sdl2;
-use sdl2::controller::{Axis, Button as PadButton};
-use sdl2::keyboard::Keycode;
-use sdl2::mouse::MouseButton;
+use sdl2::controller::{Axis as SdlAxis, Button as SdlButton};
+use sdl2::keyboard::Keycode as SdlKeycode;
+use sdl2::mouse::MouseButton as SdlMouseButton;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::gui::SnesButton;
@@ -40,31 +40,31 @@ use crate::gui::SnesButton;
 pub enum InputBinding {
     /// A keyboard key, pressed with Ctrl held if `ctrl`, without otherwise.
     Key {
-        key: Keycode,
+        key: SdlKeycode,
         ctrl: bool,
     },
-    Mouse(MouseButton),
-    PadButton(PadButton),
+    Mouse(SdlMouseButton),
+    PadButton(SdlButton),
     /// A stick or trigger pushed past the deadzone.
     PadAxis {
-        axis: Axis,
+        axis: SdlAxis,
         positive: bool,
     },
 }
 
 impl InputBinding {
     /// A key pressed without Ctrl.
-    pub const fn key(key: Keycode) -> Self {
+    pub const fn key(key: SdlKeycode) -> Self {
         Self::Key { key, ctrl: false }
     }
 
     /// A key pressed with Ctrl.
-    pub const fn ctrl(key: Keycode) -> Self {
+    pub const fn ctrl(key: SdlKeycode) -> Self {
         Self::Key { key, ctrl: true }
     }
 
     /// A stick or trigger pushed towards `positive` or negative values.
-    pub const fn axis(axis: Axis, positive: bool) -> Self {
+    pub const fn axis(axis: SdlAxis, positive: bool) -> Self {
         Self::PadAxis { axis, positive }
     }
 }
@@ -74,12 +74,12 @@ const MOUSE_PREFIX: &str = "Mouse:";
 const PAD_PREFIX: &str = "Pad:";
 
 /// The mouse buttons, with their names in the configuration file.
-const MOUSE_BUTTONS: [(MouseButton, &str); 5] = [
-    (MouseButton::Left, "Left"),
-    (MouseButton::Middle, "Middle"),
-    (MouseButton::Right, "Right"),
-    (MouseButton::X1, "X1"),
-    (MouseButton::X2, "X2"),
+const MOUSE_BUTTONS: [(SdlMouseButton, &str); 5] = [
+    (SdlMouseButton::Left, "Left"),
+    (SdlMouseButton::Middle, "Middle"),
+    (SdlMouseButton::Right, "Right"),
+    (SdlMouseButton::X1, "X1"),
+    (SdlMouseButton::X2, "X2"),
 ];
 
 /// `text` without `prefix`, ignoring case. `None` if it doesn't start with it.
@@ -144,11 +144,12 @@ impl FromStr for InputBinding {
         }
 
         if let Some(name) = strip_prefix_ignore_case(text, PAD_PREFIX) {
-            let axis = |name: &str, positive| Some(Self::axis(Axis::from_string(name)?, positive));
+            let axis =
+                |name: &str, positive| Some(Self::axis(SdlAxis::from_string(name)?, positive));
             let parsed = match (name.strip_suffix('+'), name.strip_suffix('-')) {
                 (Some(axis_name), _) => axis(axis_name, true),
                 (_, Some(axis_name)) => axis(axis_name, false),
-                _ => PadButton::from_string(name).map(Self::PadButton),
+                _ => SdlButton::from_string(name).map(Self::PadButton),
             };
             return parsed.ok_or_else(error);
         }
@@ -158,7 +159,7 @@ impl FromStr for InputBinding {
             Some(name) if !name.is_empty() => (name, true),
             _ => (text, false),
         };
-        Keycode::from_name(name)
+        SdlKeycode::from_name(name)
             .map(|key| Self::Key { key, ctrl })
             .ok_or_else(error)
     }
@@ -261,18 +262,18 @@ impl Default for PlayerInput {
         let key = I::key;
         let pad = I::PadButton;
         Self {
-            up: vec![key(Keycode::Up), pad(PadButton::DPadUp), I::axis(Axis::LeftY, false)],
-            down: vec![key(Keycode::Down), pad(PadButton::DPadDown), I::axis(Axis::LeftY, true)],
-            left: vec![key(Keycode::Left), pad(PadButton::DPadLeft), I::axis(Axis::LeftX, false)],
-            right: vec![key(Keycode::Right), pad(PadButton::DPadRight), I::axis(Axis::LeftX, true)],
-            a: vec![key(Keycode::D), pad(PadButton::B)],
-            b: vec![key(Keycode::S), pad(PadButton::A)],
-            x: vec![key(Keycode::Z), pad(PadButton::Y)],
-            y: vec![key(Keycode::Q), pad(PadButton::X)],
-            l: vec![key(Keycode::A), pad(PadButton::LeftShoulder)],
-            r: vec![key(Keycode::E), pad(PadButton::RightShoulder)],
-            start: vec![key(Keycode::Return), pad(PadButton::Start)],
-            select: vec![key(Keycode::RShift), pad(PadButton::Back)],
+            up: vec![key(SdlKeycode::Up), pad(SdlButton::DPadUp), I::axis(SdlAxis::LeftY, false)],
+            down: vec![key(SdlKeycode::Down), pad(SdlButton::DPadDown), I::axis(SdlAxis::LeftY, true)],
+            left: vec![key(SdlKeycode::Left), pad(SdlButton::DPadLeft), I::axis(SdlAxis::LeftX, false)],
+            right: vec![key(SdlKeycode::Right), pad(SdlButton::DPadRight), I::axis(SdlAxis::LeftX, true)],
+            a: vec![key(SdlKeycode::D), pad(SdlButton::B)],
+            b: vec![key(SdlKeycode::S), pad(SdlButton::A)],
+            x: vec![key(SdlKeycode::Z), pad(SdlButton::Y)],
+            y: vec![key(SdlKeycode::Q), pad(SdlButton::X)],
+            l: vec![key(SdlKeycode::A), pad(SdlButton::LeftShoulder)],
+            r: vec![key(SdlKeycode::E), pad(SdlButton::RightShoulder)],
+            start: vec![key(SdlKeycode::Return), pad(SdlButton::Start)],
+            select: vec![key(SdlKeycode::RShift), pad(SdlButton::Back)],
         }
     }
 }
@@ -288,26 +289,32 @@ mod tests {
 
     #[test]
     fn test_every_kind_of_input_parses() {
-        assert_eq!(parse("D"), InputBinding::key(Keycode::D));
-        assert_eq!(parse("Right Shift"), InputBinding::key(Keycode::RShift));
-        assert_eq!(parse("Return"), InputBinding::key(Keycode::Return));
-        assert_eq!(parse("F2"), InputBinding::key(Keycode::F2));
-        assert_eq!(parse("Ctrl+L"), InputBinding::ctrl(Keycode::L));
-        assert_eq!(parse("Mouse:X1"), InputBinding::Mouse(MouseButton::X1));
-        assert_eq!(parse("Pad:a"), InputBinding::PadButton(PadButton::A));
+        assert_eq!(parse("D"), InputBinding::key(SdlKeycode::D));
+        assert_eq!(parse("Right Shift"), InputBinding::key(SdlKeycode::RShift));
+        assert_eq!(parse("Return"), InputBinding::key(SdlKeycode::Return));
+        assert_eq!(parse("F2"), InputBinding::key(SdlKeycode::F2));
+        assert_eq!(parse("Ctrl+L"), InputBinding::ctrl(SdlKeycode::L));
+        assert_eq!(parse("Mouse:X1"), InputBinding::Mouse(SdlMouseButton::X1));
+        assert_eq!(parse("Pad:a"), InputBinding::PadButton(SdlButton::A));
         assert_eq!(
             parse("Pad:dpup"),
-            InputBinding::PadButton(PadButton::DPadUp)
+            InputBinding::PadButton(SdlButton::DPadUp)
         );
         assert_eq!(
             parse("Pad:leftstick"),
-            InputBinding::PadButton(PadButton::LeftStick)
+            InputBinding::PadButton(SdlButton::LeftStick)
         );
-        assert_eq!(parse("Pad:leftx-"), InputBinding::axis(Axis::LeftX, false));
-        assert_eq!(parse("Pad:righty+"), InputBinding::axis(Axis::RightY, true));
+        assert_eq!(
+            parse("Pad:leftx-"),
+            InputBinding::axis(SdlAxis::LeftX, false)
+        );
+        assert_eq!(
+            parse("Pad:righty+"),
+            InputBinding::axis(SdlAxis::RightY, true)
+        );
         assert_eq!(
             parse("Pad:lefttrigger+"),
-            InputBinding::axis(Axis::TriggerLeft, true)
+            InputBinding::axis(SdlAxis::TriggerLeft, true)
         );
     }
 
@@ -323,8 +330,8 @@ mod tests {
 
     #[test]
     fn test_plus_is_a_key_too() {
-        assert_eq!(parse("+"), InputBinding::key(Keycode::Plus));
-        assert_eq!(parse("Ctrl++"), InputBinding::ctrl(Keycode::Plus));
+        assert_eq!(parse("+"), InputBinding::key(SdlKeycode::Plus));
+        assert_eq!(parse("Ctrl++"), InputBinding::ctrl(SdlKeycode::Plus));
     }
 
     #[test]
@@ -350,15 +357,15 @@ mod tests {
         let player = PlayerInput::default();
         let defaults = PlayerInput::BUTTONS.iter().flat_map(|&button| player.inputs(button));
         let others = [
-            InputBinding::key(Keycode::D),
-            InputBinding::key(Keycode::RShift),
-            InputBinding::ctrl(Keycode::L),
-            InputBinding::key(Keycode::Plus),
-            InputBinding::ctrl(Keycode::Plus),
-            InputBinding::Mouse(MouseButton::Middle),
-            InputBinding::PadButton(PadButton::DPadUp),
-            InputBinding::axis(Axis::LeftY, false),
-            InputBinding::axis(Axis::TriggerRight, true),
+            InputBinding::key(SdlKeycode::D),
+            InputBinding::key(SdlKeycode::RShift),
+            InputBinding::ctrl(SdlKeycode::L),
+            InputBinding::key(SdlKeycode::Plus),
+            InputBinding::ctrl(SdlKeycode::Plus),
+            InputBinding::Mouse(SdlMouseButton::Middle),
+            InputBinding::PadButton(SdlButton::DPadUp),
+            InputBinding::axis(SdlAxis::LeftY, false),
+            InputBinding::axis(SdlAxis::TriggerRight, true),
         ];
         for &input in defaults.chain(&others) {
             assert_eq!(parse(&input.to_string()), input, "{input}");
@@ -390,8 +397,8 @@ b = []
         assert_eq!(
             player.a,
             [
-                InputBinding::key(Keycode::K),
-                InputBinding::Mouse(MouseButton::Left)
+                InputBinding::key(SdlKeycode::K),
+                InputBinding::Mouse(SdlMouseButton::Left)
             ]
         );
         assert_eq!(player.b, []);
