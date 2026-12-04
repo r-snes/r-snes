@@ -10,7 +10,7 @@ use sdl2::keyboard::{Keycode as SdlKeycode, Mod as SdlMod};
 use super::RSnesEvent;
 use super::command::Command;
 use crate::config::RSnesConfig;
-use crate::config::input::{InputBinding, Modifier};
+use crate::config::input::{InputBinding, Modifier, Player, PlayerInput};
 
 /// How far a stick or trigger must be pushed to count as pressed: about 40%
 /// of its range.
@@ -95,6 +95,74 @@ impl HeldAxes {
     }
 }
 
+/// The connected controllers, by SDL instance id, in connection order.
+///
+/// A controller plays the first player without one: the first two play
+/// player 1 and player 2, the others only run hotkeys until a player's
+/// controller is removed.
+#[derive(Default)]
+pub struct Pads {
+    pads: Vec<Pad>,
+}
+
+/// A connected controller.
+struct Pad {
+    id: u32,
+    player: Option<Player>,
+    held_axes: HeldAxes,
+}
+
+impl Pads {
+    /// Adds the controller `id`, and returns its player.
+    pub fn add(&mut self, id: u32) -> Option<Player> {
+        if let Some(pad) = self.pads.iter().find(|pad| pad.id == id) {
+            return pad.player;
+        }
+        let player = EnumSet::<Player>::all()
+            .iter()
+            .find(|&player| self.pads.iter().all(|pad| pad.player != Some(player)));
+        self.pads.push(Pad {
+            id,
+            player,
+            held_axes: HeldAxes::default(),
+        });
+        player
+    }
+
+    /// Removes the controller `id`, releasing the SNES buttons of its player.
+    /// The player goes to the first controller without one.
+    pub fn remove(&mut self, id: u32, events: &mut Vec<RSnesEvent>) {
+        let Some(index) = self.pads.iter().position(|pad| pad.id == id) else {
+            return;
+        };
+        let Some(player) = self.pads.remove(index).player else {
+            return;
+        };
+        let buttons = PlayerInput::BUTTONS.into_iter();
+        events.extend(buttons.map(|button| RSnesEvent::ButtonUp(player, button)));
+        if let Some(pad) = self.pads.iter_mut().find(|pad| pad.player.is_none()) {
+            pad.player = Some(player);
+        }
+    }
+
+    /// The players the inputs of `event` play for: every player for the
+    /// keyboard and mouse, the controller's player for a controller.
+    pub fn players_of(&self, event: &SdlEvent) -> EnumSet<Player> {
+        match *event {
+            SdlEvent::ControllerButtonDown { which, .. }
+            | SdlEvent::ControllerButtonUp { which, .. }
+            | SdlEvent::ControllerAxisMotion { which, .. } => self
+                .pads
+                .iter()
+                .find(|pad| pad.id == which)
+                .and_then(|pad| pad.player)
+                .into_iter()
+                .collect(),
+            _ => EnumSet::all(),
+        }
+    }
+}
+
 /// The keys of each modifier, with the SDL flag each of them sets. The lock
 /// flags (Num Lock, Caps Lock, Scroll Lock) aren't modifiers: they stay on.
 const MODIFIER_KEYS: [(Modifier, &[(SdlKeycode, SdlMod)]); 5] = [
@@ -144,7 +212,7 @@ fn held_modifiers(key: SdlKeycode, keymod: SdlMod) -> EnumSet<Modifier> {
 ///
 /// A key is pressed with the modifiers held, and released without them (see
 /// [`route`]). Key repeats press nothing.
-pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge> {
+pub fn input_edges(event: &SdlEvent, pads: &mut Pads) -> Vec<InputEdge> {
     match *event {
         SdlEvent::KeyDown { repeat: true, .. } => Vec::new(),
         SdlEvent::KeyDown {
@@ -170,12 +238,18 @@ pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge>
         SdlEvent::ControllerButtonUp { button, .. } => {
             vec![InputEdge::release(InputBinding::PadButton(button))]
         }
-        SdlEvent::ControllerAxisMotion { axis, value, .. } => held_axes.motion(axis, value),
+        SdlEvent::ControllerAxisMotion {
+            which, axis, value, ..
+        } => match pads.pads.iter_mut().find(|pad| pad.id == which) {
+            Some(pad) => pad.held_axes.motion(axis, value),
+            None => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }
 
-/// What `edge` does with the keybinds of `config`.
+/// What `edge` does with the keybinds of `config`, for `players` (see
+/// [`Pads::players_of`]).
 ///
 /// A press runs the hotkeys of the input, which need exactly its modifiers.
 /// Without hotkeys, it presses the SNES buttons of the input, or else of the
@@ -185,14 +259,16 @@ pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge>
 /// since they may have changed since the press.
 pub fn route(
     edge: InputEdge,
+    players: EnumSet<Player>,
     config: &RSnesConfig,
     commands: &mut Vec<Command>,
     events: &mut Vec<RSnesEvent>,
 ) {
-    let player = &config.input.player1;
     if !edge.pressed {
-        let buttons = player.buttons_released_by(edge.input);
-        events.extend(buttons.into_iter().map(RSnesEvent::ButtonUp));
+        for player in players {
+            let buttons = config.input.player(player).buttons_released_by(edge.input);
+            events.extend(buttons.into_iter().map(|b| RSnesEvent::ButtonUp(player, b)));
+        }
         return;
     }
 
@@ -201,12 +277,15 @@ pub fn route(
         commands.extend(hotkeys);
         return;
     }
-    let mut buttons = player.buttons_of(edge.input);
     let bare = edge.input.without_modifiers();
-    if buttons.is_empty() && bare != edge.input {
-        buttons = player.buttons_of(bare);
+    for player in players {
+        let inputs = config.input.player(player);
+        let mut buttons = inputs.buttons_of(edge.input);
+        if buttons.is_empty() && bare != edge.input {
+            buttons = inputs.buttons_of(bare);
+        }
+        events.extend(buttons.into_iter().map(|b| RSnesEvent::ButtonDown(player, b)));
     }
-    events.extend(buttons.into_iter().map(RSnesEvent::ButtonDown));
 }
 
 #[cfg(test)]
@@ -239,9 +318,14 @@ mod tests {
     }
 
     fn pad_down(button: SdlButton) -> SdlEvent {
+        pad_down_on(0, button)
+    }
+
+    /// `button` pressed on the controller `which`.
+    fn pad_down_on(which: u32, button: SdlButton) -> SdlEvent {
         SdlEvent::ControllerButtonDown {
             timestamp: 0,
-            which: 0,
+            which,
             button,
         }
     }
@@ -259,25 +343,50 @@ mod tests {
     }
 
     fn axis(axis: SdlAxis, value: i16) -> SdlEvent {
+        axis_on(0, axis, value)
+    }
+
+    /// `axis` moved to `value` on the controller `which`.
+    fn axis_on(which: u32, axis: SdlAxis, value: i16) -> SdlEvent {
         SdlEvent::ControllerAxisMotion {
             timestamp: 0,
-            which: 0,
+            which,
             axis,
             value,
         }
     }
 
     /// The commands and emulator events of `events`, one after the other,
-    /// with the keybinds of `config`.
-    fn run(config: &RSnesConfig, events: &[SdlEvent]) -> (Vec<Command>, Vec<RSnesEvent>) {
-        let mut held_axes = HeldAxes::default();
+    /// with the keybinds of `config` and the controllers of `pads`.
+    fn run_with(
+        config: &RSnesConfig,
+        pads: &mut Pads,
+        events: &[SdlEvent],
+    ) -> (Vec<Command>, Vec<RSnesEvent>) {
         let (mut commands, mut out) = (Vec::new(), Vec::new());
         for event in events {
-            for edge in input_edges(event, &mut held_axes) {
-                route(edge, config, &mut commands, &mut out);
+            let players = pads.players_of(event);
+            for edge in input_edges(event, pads) {
+                route(edge, players, config, &mut commands, &mut out);
             }
         }
         (commands, out)
+    }
+
+    /// The same as [`run_with`], with one controller: 0, playing player 1.
+    fn run(config: &RSnesConfig, events: &[SdlEvent]) -> (Vec<Command>, Vec<RSnesEvent>) {
+        let mut pads = Pads::default();
+        pads.add(0);
+        run_with(config, &mut pads, events)
+    }
+
+    /// `pads` with the controllers `ids` connected, in this order.
+    fn pads(ids: &[u32]) -> Pads {
+        let mut pads = Pads::default();
+        for &id in ids {
+            pads.add(id);
+        }
+        pads
     }
 
     fn defaults(events: &[SdlEvent]) -> (Vec<Command>, Vec<RSnesEvent>) {
@@ -294,9 +403,9 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::A),
-                RSnesEvent::ButtonUp(SnesButton::A),
-                RSnesEvent::ButtonDown(SnesButton::B),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::B),
             ]
         );
         assert_eq!(commands, []);
@@ -312,9 +421,9 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::A),
-                RSnesEvent::ButtonDown(SnesButton::A),
-                RSnesEvent::ButtonDown(SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
             ]
         );
         assert_eq!(commands, []);
@@ -332,7 +441,7 @@ mod tests {
             key_down(SdlKeycode::E, SdlMod::LCTRLMOD | SdlMod::RALTMOD),
         ]);
         assert_eq!(commands, []);
-        assert_eq!(events, [RSnesEvent::ButtonDown(SnesButton::R)]);
+        assert_eq!(events, [RSnesEvent::ButtonDown(Player::One, SnesButton::R)]);
     }
 
     #[test]
@@ -350,8 +459,8 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::X),
-                RSnesEvent::ButtonDown(SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::X),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
             ]
         );
     }
@@ -367,10 +476,10 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::A),
-                RSnesEvent::ButtonUp(SnesButton::A),
-                RSnesEvent::ButtonDown(SnesButton::B),
-                RSnesEvent::ButtonUp(SnesButton::B),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::B),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::B),
             ]
         );
     }
@@ -397,10 +506,10 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::A),
-                RSnesEvent::ButtonDown(SnesButton::B),
-                RSnesEvent::ButtonUp(SnesButton::A),
-                RSnesEvent::ButtonUp(SnesButton::B),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::B),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::A),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::B),
             ]
         );
         assert_eq!(commands, [Command::TogglePause]);
@@ -415,7 +524,7 @@ mod tests {
             key_down(SdlKeycode::D, locks),
         ]);
         assert_eq!(commands, [Command::QuickSaveState, Command::OpenRom]);
-        assert_eq!(events, [RSnesEvent::ButtonDown(SnesButton::A)]);
+        assert_eq!(events, [RSnesEvent::ButtonDown(Player::One, SnesButton::A)]);
     }
 
     #[test]
@@ -459,8 +568,8 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::A),
-                RSnesEvent::ButtonDown(SnesButton::B),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::B),
             ]
         );
     }
@@ -513,7 +622,7 @@ mod tests {
         );
         assert_eq!(commands, [Command::TogglePause]);
         // The release is harmless: the button was never pressed.
-        assert_eq!(events, [RSnesEvent::ButtonUp(SnesButton::A)]);
+        assert_eq!(events, [RSnesEvent::ButtonUp(Player::One, SnesButton::A)]);
     }
 
     #[test]
@@ -554,11 +663,11 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::Left),
-                RSnesEvent::ButtonUp(SnesButton::Left),
-                RSnesEvent::ButtonDown(SnesButton::Right),
-                RSnesEvent::ButtonUp(SnesButton::Right),
-                RSnesEvent::ButtonDown(SnesButton::Up),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::Left),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::Left),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::Right),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::Right),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::Up),
             ]
         );
     }
@@ -581,9 +690,9 @@ mod tests {
         assert_eq!(
             events,
             [
-                RSnesEvent::ButtonDown(SnesButton::X),
-                RSnesEvent::ButtonDown(SnesButton::L),
-                RSnesEvent::ButtonUp(SnesButton::L),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::X),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::L),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::L),
             ]
         );
     }
@@ -598,6 +707,144 @@ mod tests {
                 key_down(SdlKeycode::K, SdlMod::NOMOD),
             ],
         );
-        assert_eq!(events, [RSnesEvent::ButtonDown(SnesButton::A)]);
+        assert_eq!(events, [RSnesEvent::ButtonDown(Player::One, SnesButton::A)]);
+    }
+
+    #[test]
+    fn test_each_controller_plays_its_player() {
+        let mut pads = pads(&[7, 3]);
+        let (_, events) = run_with(
+            &RSnesConfig::default(),
+            &mut pads,
+            &[
+                pad_down_on(7, SdlButton::A),
+                pad_down_on(3, SdlButton::A),
+                axis_on(3, SdlAxis::LeftX, -30_000),
+                axis_on(7, SdlAxis::LeftX, 0),
+            ],
+        );
+        assert_eq!(
+            events,
+            [
+                RSnesEvent::ButtonDown(Player::One, SnesButton::B),
+                RSnesEvent::ButtonDown(Player::Two, SnesButton::B),
+                // Each controller has its own sticks.
+                RSnesEvent::ButtonDown(Player::Two, SnesButton::Left),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_keys_play_every_player_they_are_bound_to() {
+        let mut config = RSnesConfig::default();
+        config.input.player2.a = vec![InputBinding::key(SdlKeycode::K)];
+        config.input.player2.b = vec![InputBinding::key(SdlKeycode::D)];
+
+        let (_, events) = run(
+            &config,
+            &[
+                key_down(SdlKeycode::K, SdlMod::NOMOD),
+                key_down(SdlKeycode::D, SdlMod::NOMOD),
+                key_up(SdlKeycode::D, SdlMod::NOMOD),
+            ],
+        );
+        assert_eq!(
+            events,
+            [
+                RSnesEvent::ButtonDown(Player::Two, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+                RSnesEvent::ButtonDown(Player::Two, SnesButton::B),
+                RSnesEvent::ButtonUp(Player::One, SnesButton::A),
+                RSnesEvent::ButtonUp(Player::Two, SnesButton::B),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_player2_has_no_keys_by_default() {
+        let (_, events) = defaults(&[
+            key_down(SdlKeycode::Up, SdlMod::NOMOD),
+            key_down(SdlKeycode::D, SdlMod::NOMOD),
+        ]);
+        assert_eq!(
+            events,
+            [
+                RSnesEvent::ButtonDown(Player::One, SnesButton::Up),
+                RSnesEvent::ButtonDown(Player::One, SnesButton::A),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_third_controller_only_runs_hotkeys() {
+        let mut config = RSnesConfig::default();
+        config.hotkeys.pause = vec![InputBinding::PadButton(SdlButton::Guide)];
+        let mut pads = pads(&[0, 1, 2]);
+
+        let (commands, events) = run_with(
+            &config,
+            &mut pads,
+            &[
+                pad_down_on(2, SdlButton::A),
+                axis_on(2, SdlAxis::LeftX, -30_000),
+                pad_down_on(2, SdlButton::Guide),
+            ],
+        );
+        assert_eq!(events, []);
+        assert_eq!(commands, [Command::TogglePause]);
+    }
+
+    #[test]
+    fn test_a_removed_controller_gives_its_player_to_the_next_one() {
+        let mut pads = pads(&[0, 1, 2]);
+        let mut released = Vec::new();
+        pads.remove(0, &mut released);
+        assert_eq!(released.len(), PlayerInput::BUTTONS.len());
+        assert!(
+            released
+                .iter()
+                .all(|event| matches!(event, RSnesEvent::ButtonUp(Player::One, _)))
+        );
+
+        let (_, events) = run_with(
+            &RSnesConfig::default(),
+            &mut pads,
+            &[pad_down_on(2, SdlButton::A), pad_down_on(1, SdlButton::A)],
+        );
+        assert_eq!(
+            events,
+            [
+                RSnesEvent::ButtonDown(Player::One, SnesButton::B),
+                RSnesEvent::ButtonDown(Player::Two, SnesButton::B),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_new_controller_takes_the_free_player() {
+        let mut pads = pads(&[0, 1]);
+        pads.remove(0, &mut Vec::new());
+        assert_eq!(pads.add(5), Some(Player::One));
+        assert_eq!(pads.add(6), None);
+        // A controller announced twice keeps its player.
+        assert_eq!(pads.add(1), Some(Player::Two));
+    }
+
+    #[test]
+    fn test_unknown_controllers_play_no_one() {
+        let mut config = RSnesConfig::default();
+        config.hotkeys.pause = vec![InputBinding::PadButton(SdlButton::Guide)];
+
+        let (commands, events) = run_with(
+            &config,
+            &mut Pads::default(),
+            &[
+                pad_down_on(4, SdlButton::A),
+                axis_on(4, SdlAxis::LeftX, -30_000),
+                pad_down_on(4, SdlButton::Guide),
+            ],
+        );
+        assert_eq!(events, []);
+        assert_eq!(commands, [Command::TogglePause]);
     }
 }
