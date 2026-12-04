@@ -4,6 +4,7 @@
 //! renderer and the sprites draw on top through a per-column z-buffer.
 //! Force blank outputs black and INIDISP brightness is applied to every pixel.
 //! The framebuffer is 512 half-pixels wide: outside hires, both halves of a pixel are the same.
+//! In hires, the left half-pixel shows the sub screen and the right one the main screen.
 //! It is double-buffered: the PPU writes to the back buffer,
 //! the GUI reads the front one.
 
@@ -252,7 +253,11 @@ impl Renderer {
             ..LinePixel::BACKDROP
         };
         let sub_bd = LinePixel {
-            color: ppu.regs.coldata,
+            color: if ppu.regs.bg_hires() {
+                main_bd.color
+            } else {
+                ppu.regs.coldata
+            },
             ..LinePixel::BACKDROP
         };
         self.main_line.fill(main_bd);
@@ -265,6 +270,7 @@ impl Renderer {
             2 => self.render_scanline_mode2(ppu, y),
             3 => self.render_scanline_mode3(ppu, y),
             4 => self.render_scanline_mode4(ppu, y),
+            5 => self.render_scanline_mode5(ppu, y),
             7 => self.render_scanline_mode7(ppu, y),
             _ => self.render_scanline_mode1(ppu, y),
         }
@@ -278,12 +284,13 @@ impl Renderer {
 
     /// Render one BG layer for one scanline into the main and/or sub screen.
     pub fn render_bg_scanline(&mut self, ppu: &PPU, y: usize, p: &BgParams) {
-        // Tile size and map size in pixels.
-        let tile_px = if p.tile16 { 16 } else { 8 };
-        let map_w = (if p.w64 { 64 } else { 32 }) * tile_px;
-        let map_h = (if p.h64 { 64 } else { 32 }) * tile_px;
-
-        let tile_words = p.bpp.tile_words();
+        // In BG hires, BG x is counted in half-pixels and tiles are always 16 half-pixels
+        // wide: 8x8 tiles become 16x8 (2 CHR tiles side by side).
+        let hires = ppu.regs.bg_hires();
+        let tile_w = if p.tile16 || hires { 16 } else { 8 };
+        let tile_h = if p.tile16 { 16 } else { 8 };
+        let map_w = (if p.w64 { 64 } else { 32 }) * tile_w;
+        let map_h = (if p.h64 { 64 } else { 32 }) * tile_h;
 
         // y is the framebuffer row (scanline - 1); BG rows are fetched with the scanline number.
         // Vertical mosaic: every line of a block reads the first line of the block.
@@ -312,52 +319,83 @@ impl Renderer {
             } else {
                 (p.scroll_x, p.scroll_y)
             };
-
-            let px = (src_x + scroll_x) & (map_w - 1);
             let py = (line + scroll_y as isize).rem_euclid(map_h as isize) as usize;
-            let fine_x = px % tile_px;
-            let fine_y = py % tile_px;
 
-            let entry = Self::tilemap_entry(ppu, p.tilemap_base, (p.w64, p.h64), tile_px, px, py);
-            let tile_index = entry & 0x03FF; // bits 9:0
-            let palette_num = ((entry >> 10) & 0x07) as u8; // bits 12:10
-            let priority = (entry & 0x2000) != 0; // bit 13
-            let flip_x = (entry & 0x4000) != 0; // bit 14
-            let flip_y = (entry & 0x8000) != 0; // bit 15
-
-            // Flips mirror the whole tile (8x8 or 16x16).
-            let fx = if flip_x { tile_px - 1 - fine_x } else { fine_x };
-            let fy = if flip_y { tile_px - 1 - fine_y } else { fine_y };
-
-            // 16x16 tiles are 2x2 CHR tiles: +1 for the right half, +16 for the bottom half.
-            let chr_tile = (tile_index as usize + (fx >> 3) + ((fy >> 3) << 4)) & 0x03FF;
-            let tile_word_base = p.tiledata_base as usize + chr_tile * tile_words;
-            let color_index =
-                Self::decode_tile_pixel(&ppu.vram.memory, tile_word_base, p.bpp, fx & 7, fy & 7);
-
-            // Transparent pixel -> do nothing
-            if color_index == 0 {
-                continue;
-            }
-
-            // Direct color (CGWSEL bit 0): 8bpp layers skip CGRAM, the index is the color.
-            let color = if p.bpp == BitDepth::Eight && ppu.regs.direct_color() {
-                Self::direct_color(color_index, palette_num)
+            if hires {
+                // The left half-pixel goes to the sub screen, the right one to the main screen.
+                // HOFS counts full pixels: each step scrolls by 2 half-pixels.
+                for (half, screens) in [(0, (false, p.to_sub)), (1, (p.to_main, false))] {
+                    if !(screens.0 || screens.1) {
+                        continue;
+                    }
+                    let px = (2 * (src_x + scroll_x) + half) & (map_w - 1);
+                    if let Some(pixel) = Self::bg_pixel(ppu, p, (tile_w, tile_h), px, py) {
+                        self.deposit_bg(ppu, bg, x, pixel, screens);
+                    }
+                }
             } else {
-                let palette_entry =
-                    p.palette_base + p.bpp.palette_offset(palette_num) + color_index;
-                ppu.cgram.read(palette_entry)
-            };
-            let prio = if priority { p.z_high } else { p.z_low };
-
-            let pixel = LinePixel {
-                color,
-                z: prio,
-                layer: p.layer,
-                obj_math: false,
-            };
-            self.deposit_bg(ppu, bg, x, pixel, (p.to_main, p.to_sub));
+                let px = (src_x + scroll_x) & (map_w - 1);
+                if let Some(pixel) = Self::bg_pixel(ppu, p, (tile_w, tile_h), px, py) {
+                    self.deposit_bg(ppu, bg, x, pixel, (p.to_main, p.to_sub));
+                }
+            }
         }
+    }
+
+    // Pixel of the BG at map pixel (px, py), or None if it is transparent.
+    // Tiles are `tile_w` x `tile_h` pixels: 8 or 16 wide (16 = 2 CHR tiles), 8 or 16 tall.
+    fn bg_pixel(
+        ppu: &PPU,
+        p: &BgParams,
+        (tile_w, tile_h): (usize, usize),
+        px: usize,
+        py: usize,
+    ) -> Option<LinePixel> {
+        let entry = Self::tilemap_entry(
+            ppu,
+            p.tilemap_base,
+            (p.w64, p.h64),
+            (tile_w, tile_h),
+            px,
+            py,
+        );
+        let tile_index = entry & 0x03FF; // bits 9:0
+        let palette_num = ((entry >> 10) & 0x07) as u8; // bits 12:10
+        let priority = (entry & 0x2000) != 0; // bit 13
+        let flip_x = (entry & 0x4000) != 0; // bit 14
+        let flip_y = (entry & 0x8000) != 0; // bit 15
+
+        // Flips mirror the whole tile (8x8, 16x8 or 16x16).
+        let fine_x = px % tile_w;
+        let fine_y = py % tile_h;
+        let fx = if flip_x { tile_w - 1 - fine_x } else { fine_x };
+        let fy = if flip_y { tile_h - 1 - fine_y } else { fine_y };
+
+        // Big tiles are made of CHR tiles: +1 for the right half, +16 for the bottom half.
+        let chr_tile = (tile_index as usize + (fx >> 3) + ((fy >> 3) << 4)) & 0x03FF;
+        let tile_word_base = p.tiledata_base as usize + chr_tile * p.bpp.tile_words();
+        let color_index =
+            Self::decode_tile_pixel(&ppu.vram.memory, tile_word_base, p.bpp, fx & 7, fy & 7);
+
+        // Transparent pixel -> do nothing
+        if color_index == 0 {
+            return None;
+        }
+
+        // Direct color (CGWSEL bit 0): 8bpp layers skip CGRAM, the index is the color.
+        let color = if p.bpp == BitDepth::Eight && ppu.regs.direct_color() {
+            Self::direct_color(color_index, palette_num)
+        } else {
+            let palette_entry = p.palette_base + p.bpp.palette_offset(palette_num) + color_index;
+            ppu.cgram.read(palette_entry)
+        };
+
+        Some(LinePixel {
+            color,
+            z: if priority { p.z_high } else { p.z_low },
+            layer: p.layer,
+            obj_math: false,
+        })
     }
 
     // Tilemap entry at map pixel (px, py). Maps bigger than 32x32 tiles are made of
@@ -366,12 +404,12 @@ impl Renderer {
         ppu: &PPU,
         tilemap_base: u16,
         (w64, h64): (bool, bool),
-        tile_px: usize,
+        (tile_w, tile_h): (usize, usize),
         px: usize,
         py: usize,
     ) -> u16 {
-        let tile_col = (px / tile_px) % if w64 { 64 } else { 32 };
-        let tile_row = (py / tile_px) % if h64 { 64 } else { 32 };
+        let tile_col = (px / tile_w) % if w64 { 64 } else { 32 };
+        let tile_row = (py / tile_h) % if h64 { 64 } else { 32 };
         let screens_wide = if w64 { 2 } else { 1 };
         let screen = (tile_row >> 5) * screens_wide + (tile_col >> 5);
         let addr =
@@ -399,7 +437,7 @@ impl Renderer {
         let base = ppu.regs.bg_tilemap_addr(2);
         let size = ppu.regs.bg_tilemap_size(2);
         let tile_px = if ppu.regs.bg_tile16(2) { 16 } else { 8 };
-        let first = Self::tilemap_entry(ppu, base, size, tile_px, bx, by) as usize;
+        let first = Self::tilemap_entry(ppu, base, size, (tile_px, tile_px), bx, by) as usize;
         let (h_entry, v_entry) = if ppu.regs.bg_mode() == 4 {
             if first & 0x8000 != 0 {
                 (0, first)
@@ -407,7 +445,8 @@ impl Renderer {
                 (first, 0)
             }
         } else {
-            let second = Self::tilemap_entry(ppu, base, size, tile_px, bx, by + 8) as usize;
+            let second =
+                Self::tilemap_entry(ppu, base, size, (tile_px, tile_px), bx, by + 8) as usize;
             (first, second)
         };
 
@@ -537,6 +576,8 @@ impl Renderer {
             _ => false,
         };
 
+        let hires = ppu.regs.bg_hires();
+
         for x in 0..SCREEN_WIDTH {
             let main = self.main_line[x];
             let inside = ppu.regs.in_color_window(x);
@@ -544,6 +585,15 @@ impl Renderer {
             // Clip the main screen to black, before color math.
             let keep_main = region(clip_mode, inside);
             let main_color = if keep_main { main.color } else { 0 };
+
+            // Hires: the sub screen on the left half-pixel, the main screen on the right one.
+            if hires {
+                let (r, g, b) = Self::apply_brightness(self.sub_line[x].color, brightness);
+                self.set_pixel(2 * x, y, r, g, b);
+                let (r, g, b) = Self::apply_brightness(main_color, brightness);
+                self.set_pixel(2 * x + 1, y, r, g, b);
+                continue;
+            }
 
             // Is color math active on this pixel?
             let region_ok = region(math_region, inside);

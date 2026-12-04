@@ -10,6 +10,8 @@ pub mod mode_2;
 pub mod mode_3;
 /// BG Mode 4 renderer.
 pub mod mode_4;
+/// BG Mode 5 renderer.
+pub mod mode_5;
 /// BG Mode 7 renderer.
 pub mod mode_7;
 /// Scanline composition and framebuffer.
