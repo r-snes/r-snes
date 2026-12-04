@@ -53,6 +53,21 @@ r = ["E", "Pad:rightshoulder"]
 start = ["Return", "Pad:start"]
 select = ["Right Shift", "Pad:back"]
 
+# The SNES controller in the second port
+[input.player2]
+up = ["Pad:dpup", "Pad:lefty-"]
+down = ["Pad:dpdown", "Pad:lefty+"]
+left = ["Pad:dpleft", "Pad:leftx-"]
+right = ["Pad:dpright", "Pad:leftx+"]
+a = ["Pad:b"]
+b = ["Pad:a"]
+x = ["Pad:y"]
+y = ["Pad:x"]
+l = ["Pad:leftshoulder"]
+r = ["Pad:rightshoulder"]
+start = ["Pad:start"]
+select = ["Pad:back"]
+
 # The menu commands. They take priority over the SNES controller.
 [hotkeys]
 open_rom = ["Ctrl+L"]

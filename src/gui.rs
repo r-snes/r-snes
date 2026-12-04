@@ -85,7 +85,8 @@ pub struct GuiFrameData<'a> {
 /// (`$4218`/`$4219`) via [`SnesButton::mask`]. The GUI produces these in
 /// response to key presses; the core stores the layout, so the GUI never
 /// needs to know the hardware bit order.
-#[derive(PartialEq, Eq, Debug, Clone, Copy)]
+#[derive(PartialEq, Eq, Hash, Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SnesButton {
     R = 4,
     L,

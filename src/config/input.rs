@@ -18,6 +18,7 @@
 //! An input is written as a string, like "D", "Ctrl+L", "Mouse:Left",
 //! "Pad:a" or "Pad:leftx-" (see [`InputBinding`]).
 
+use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -276,19 +277,53 @@ impl<'de> Deserialize<'de> for InputBinding {
 }
 
 /// The `[input]` section: the inputs of the SNES controllers.
-#[derive(Default, Deserialize)]
+#[derive(Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct InputConfig {
     /// The controller in the first port.
+    #[serde(deserialize_with = "player1")]
     pub player1: PlayerInput,
+    /// The controller in the second port.
+    #[serde(deserialize_with = "player2")]
+    pub player2: PlayerInput,
+}
+
+impl Default for InputConfig {
+    fn default() -> Self {
+        Self {
+            player1: PlayerInput::default(),
+            player2: PlayerInput::player2(),
+        }
+    }
+}
+
+/// Reads `[input.player1]`.
+fn player1<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PlayerInput, D::Error> {
+    read_player(deserializer, PlayerInput::default())
+}
+
+/// Reads `[input.player2]`.
+fn player2<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PlayerInput, D::Error> {
+    read_player(deserializer, PlayerInput::player2())
+}
+
+/// Reads a player's buttons: the buttons in the file replace their inputs in
+/// `defaults`, the others keep them.
+fn read_player<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    defaults: PlayerInput,
+) -> Result<PlayerInput, D::Error> {
+    let mut player = defaults;
+    for (button, inputs) in HashMap::<SnesButton, Vec<InputBinding>>::deserialize(deserializer)? {
+        *player.inputs_mut(button) = inputs;
+    }
+    Ok(player)
 }
 
 /// The inputs of each button of a SNES controller. Any of a button's inputs
 /// presses it.
-#[derive(Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
-#[serde(deny_unknown_fields, default)]
 pub struct PlayerInput {
     pub up: Vec<InputBinding>,
     pub down: Vec<InputBinding>,
@@ -339,6 +374,24 @@ impl PlayerInput {
         }
     }
 
+    /// The inputs that press `button`, to change them.
+    pub fn inputs_mut(&mut self, button: SnesButton) -> &mut Vec<InputBinding> {
+        match button {
+            SnesButton::Up => &mut self.up,
+            SnesButton::Down => &mut self.down,
+            SnesButton::Left => &mut self.left,
+            SnesButton::Right => &mut self.right,
+            SnesButton::A => &mut self.a,
+            SnesButton::B => &mut self.b,
+            SnesButton::X => &mut self.x,
+            SnesButton::Y => &mut self.y,
+            SnesButton::L => &mut self.l,
+            SnesButton::R => &mut self.r,
+            SnesButton::Start => &mut self.start,
+            SnesButton::Select => &mut self.select,
+        }
+    }
+
     /// The buttons that `input` presses.
     pub fn buttons_of(&self, input: InputBinding) -> Vec<SnesButton> {
         Self::BUTTONS
@@ -357,30 +410,44 @@ impl PlayerInput {
     }
 }
 
-impl Default for PlayerInput {
-    /// Keyboard: arrows for the D-pad, Z = X, Q = Y, D = A, S = B, A = L,
-    /// E = R, Return = Start, Right Shift = Select
+impl PlayerInput {
+    /// Player 2's defaults: the controller inputs of player 1, but no keys.
+    pub fn player2() -> Self {
+        Self::defaults(false)
+    }
+
+    /// Keyboard, if `keyboard`: arrows for the D-pad, Z = X, Q = Y, D = A,
+    /// S = B, A = L, E = R, Return = Start, Right Shift = Select
     ///
     /// Controller: by position on an Xbox-style controller.
     #[rustfmt::skip]
-    fn default() -> Self {
+    fn defaults(keyboard: bool) -> Self {
         use InputBinding as I;
-        let key = I::key;
         let pad = I::PadButton;
+        let inputs = |key, pad: &[I]| -> Vec<I> {
+            keyboard.then_some(I::key(key)).into_iter().chain(pad.iter().copied()).collect()
+        };
         Self {
-            up: vec![key(SdlKeycode::Up), pad(SdlButton::DPadUp), I::axis(SdlAxis::LeftY, false)],
-            down: vec![key(SdlKeycode::Down), pad(SdlButton::DPadDown), I::axis(SdlAxis::LeftY, true)],
-            left: vec![key(SdlKeycode::Left), pad(SdlButton::DPadLeft), I::axis(SdlAxis::LeftX, false)],
-            right: vec![key(SdlKeycode::Right), pad(SdlButton::DPadRight), I::axis(SdlAxis::LeftX, true)],
-            a: vec![key(SdlKeycode::D), pad(SdlButton::B)],
-            b: vec![key(SdlKeycode::S), pad(SdlButton::A)],
-            x: vec![key(SdlKeycode::Z), pad(SdlButton::Y)],
-            y: vec![key(SdlKeycode::Q), pad(SdlButton::X)],
-            l: vec![key(SdlKeycode::A), pad(SdlButton::LeftShoulder)],
-            r: vec![key(SdlKeycode::E), pad(SdlButton::RightShoulder)],
-            start: vec![key(SdlKeycode::Return), pad(SdlButton::Start)],
-            select: vec![key(SdlKeycode::RShift), pad(SdlButton::Back)],
+            up: inputs(SdlKeycode::Up, &[pad(SdlButton::DPadUp), I::axis(SdlAxis::LeftY, false)]),
+            down: inputs(SdlKeycode::Down, &[pad(SdlButton::DPadDown), I::axis(SdlAxis::LeftY, true)]),
+            left: inputs(SdlKeycode::Left, &[pad(SdlButton::DPadLeft), I::axis(SdlAxis::LeftX, false)]),
+            right: inputs(SdlKeycode::Right, &[pad(SdlButton::DPadRight), I::axis(SdlAxis::LeftX, true)]),
+            a: inputs(SdlKeycode::D, &[pad(SdlButton::B)]),
+            b: inputs(SdlKeycode::S, &[pad(SdlButton::A)]),
+            x: inputs(SdlKeycode::Z, &[pad(SdlButton::Y)]),
+            y: inputs(SdlKeycode::Q, &[pad(SdlButton::X)]),
+            l: inputs(SdlKeycode::A, &[pad(SdlButton::LeftShoulder)]),
+            r: inputs(SdlKeycode::E, &[pad(SdlButton::RightShoulder)]),
+            start: inputs(SdlKeycode::Return, &[pad(SdlButton::Start)]),
+            select: inputs(SdlKeycode::RShift, &[pad(SdlButton::Back)]),
         }
+    }
+}
+
+impl Default for PlayerInput {
+    /// Player 1's defaults: the keyboard and a controller.
+    fn default() -> Self {
+        Self::defaults(true)
     }
 }
 
@@ -622,6 +689,56 @@ a = [\"Pad:q\"]
 
         let unknown_button = toml::from_str::<RSnesConfig>(
             "[input.player1]
+turbo = []
+",
+        );
+        assert!(unknown_button.is_err());
+    }
+
+    #[test]
+    fn test_player2_has_no_default_keys() {
+        let player1 = PlayerInput::default();
+        let player2 = PlayerInput::player2();
+        for button in PlayerInput::BUTTONS {
+            let controller: Vec<_> = player1
+                .inputs(button)
+                .iter()
+                .copied()
+                .filter(|input| !matches!(input, InputBinding::Key { .. }))
+                .collect();
+            assert_eq!(player2.inputs(button), controller, "{button:?}");
+        }
+        assert_eq!(RSnesConfig::default().input.player2, player2);
+    }
+
+    #[test]
+    fn test_a_left_out_player2_button_keeps_player2_defaults() {
+        let config: RSnesConfig = toml::from_str(
+            "[input.player2]
+a = [\"K\"]
+",
+        )
+        .unwrap();
+
+        let player2 = &config.input.player2;
+        assert_eq!(player2.a, [InputBinding::key(SdlKeycode::K)]);
+        assert_eq!(player2.up, PlayerInput::player2().up);
+        assert_eq!(config.input.player1, PlayerInput::default());
+    }
+
+    #[test]
+    fn test_a_bad_player2_input_is_a_config_error() {
+        let error = toml::from_str::<RSnesConfig>(
+            "[input.player2]
+a = [\"Pad:q\"]
+",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("unknown input \"Pad:q\""), "{error}");
+
+        let unknown_button = toml::from_str::<RSnesConfig>(
+            "[input.player2]
 turbo = []
 ",
         );
