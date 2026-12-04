@@ -556,32 +556,23 @@ impl Gui {
                 _ => {}
             }
 
-            // Shortcuts take priority over emulator buttons.
-            if let SdlEvent::KeyDown {
-                keycode: Some(key),
-                keymod,
-                repeat: false,
-                ..
-            } = &event
-                && let Some(cmd) = Command::from_key(*key, *keymod)
-            {
-                // Escape close opened overlays first before closing the ROM or quitting.
-                let closed_menu =
-                    cmd == Command::CloseRom && (self.popup_open() || self.state.close_all());
-                if !closed_menu {
-                    commands.push(cmd);
-                }
-                continue;
-            }
-
             if let SdlEvent::Quit { .. } = event {
                 out.push(RSnesEvent::Quit);
                 continue;
             }
 
-            // SNES buttons, from the keybinds of the configuration.
+            let mut hotkeys = Vec::new();
             for edge in input::input_edges(&event, &mut self.held_axes) {
-                input::route(edge, &self.state.config, &mut out);
+                input::route(edge, &self.state.config, &mut hotkeys, &mut out);
+            }
+            for cmd in hotkeys {
+                // Escape closes the open overlays first, before closing the
+                // ROM or quitting.
+                let closed_menu =
+                    cmd == Command::CloseRom && (self.popup_open() || self.state.close_all());
+                if !closed_menu {
+                    commands.push(cmd);
+                }
             }
         }
         out

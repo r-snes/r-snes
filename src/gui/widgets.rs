@@ -27,7 +27,7 @@ use super::state::PendingPlugin;
 ///
 /// Entries only push the [`Command`] they stand for into `commands`; the
 /// caller runs them after the egui pass, since some open blocking file dialogs.
-/// Each entry shows its keyboard shortcut and is greyed out when unavailable.
+/// Each entry shows its first hotkey and is greyed out when unavailable.
 ///
 /// Returns the bar's bottom edge in points.
 pub fn menu_bar(
@@ -37,9 +37,10 @@ pub fn menu_bar(
     commands: &mut Vec<Command>,
 ) -> f32 {
     let mut item = |ui: &mut egui::Ui, cmd: Command, text: &str, selected: bool| {
-        let button = egui::Button::new(text)
-            .selected(selected)
-            .shortcut_text(cmd.shortcut().label());
+        let mut button = egui::Button::new(text).selected(selected);
+        if let Some(label) = state.config.hotkeys.label(cmd) {
+            button = button.shortcut_text(label);
+        }
         if ui.add_enabled(cmd.is_enabled(data), button).clicked() {
             commands.push(cmd);
         }

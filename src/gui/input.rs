@@ -1,5 +1,5 @@
-//! Turning host input events into SNES button presses, through the keybinds
-//! of the configuration (see [`crate::config::input`]).
+//! Turning host input events into hotkeys and SNES button presses, through
+//! the keybinds of the configuration (see [`crate::config::input`]).
 
 use egui_sdl2::sdl2;
 use sdl2::controller::Axis as SdlAxis;
@@ -7,6 +7,7 @@ use sdl2::event::Event as SdlEvent;
 use sdl2::keyboard::Mod as SdlMod;
 
 use super::RSnesEvent;
+use super::command::Command;
 use crate::config::RSnesConfig;
 use crate::config::input::InputBinding;
 
@@ -135,8 +136,22 @@ pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge>
     }
 }
 
-/// Presses or releases the SNES buttons that `edge` is bound to in `config`.
-pub fn route(edge: InputEdge, config: &RSnesConfig, events: &mut Vec<RSnesEvent>) {
+/// What `edge` does with the keybinds of `config`: a press runs the hotkeys
+/// of the input, or presses its SNES buttons if it has no hotkey (hotkeys take
+/// priority). A release releases its SNES buttons.
+pub fn route(
+    edge: InputEdge,
+    config: &RSnesConfig,
+    commands: &mut Vec<Command>,
+    events: &mut Vec<RSnesEvent>,
+) {
+    if edge.pressed {
+        let hotkeys = config.hotkeys.commands_of(edge.input);
+        if !hotkeys.is_empty() {
+            commands.extend(hotkeys);
+            return;
+        }
+    }
     let buttons = config.input.player1.buttons_of(edge.input).into_iter();
     if edge.pressed {
         events.extend(buttons.map(RSnesEvent::ButtonDown));
@@ -204,26 +219,26 @@ mod tests {
         }
     }
 
-    /// The emulator events of `events`, one after the other, with the
-    /// keybinds of `config`.
-    fn run(config: &RSnesConfig, events: &[SdlEvent]) -> Vec<RSnesEvent> {
+    /// The commands and emulator events of `events`, one after the other,
+    /// with the keybinds of `config`.
+    fn run(config: &RSnesConfig, events: &[SdlEvent]) -> (Vec<Command>, Vec<RSnesEvent>) {
         let mut held_axes = HeldAxes::default();
-        let mut out = Vec::new();
+        let (mut commands, mut out) = (Vec::new(), Vec::new());
         for event in events {
             for edge in input_edges(event, &mut held_axes) {
-                route(edge, config, &mut out);
+                route(edge, config, &mut commands, &mut out);
             }
         }
-        out
+        (commands, out)
     }
 
-    fn defaults(events: &[SdlEvent]) -> Vec<RSnesEvent> {
+    fn defaults(events: &[SdlEvent]) -> (Vec<Command>, Vec<RSnesEvent>) {
         run(&RSnesConfig::default(), events)
     }
 
     #[test]
     fn test_default_inputs_press_and_release_snes_buttons() {
-        let events = defaults(&[
+        let (commands, events) = defaults(&[
             key_down(SdlKeycode::D, SdlMod::NOMOD),
             key_up(SdlKeycode::D, SdlMod::NOMOD),
             pad_down(SdlButton::A),
@@ -236,20 +251,25 @@ mod tests {
                 RSnesEvent::ButtonDown(SnesButton::B),
             ]
         );
+        assert_eq!(commands, []);
     }
 
     #[test]
     fn test_keys_with_ctrl_or_alt_press_nothing() {
-        let events = defaults(&[
+        let (commands, events) = defaults(&[
             key_down(SdlKeycode::D, SdlMod::LCTRLMOD),
             key_down(SdlKeycode::D, SdlMod::RALTMOD),
+            // Ctrl+L is a hotkey, but not L, nor Ctrl+Alt+L.
+            key_down(SdlKeycode::L, SdlMod::NOMOD),
+            key_down(SdlKeycode::L, SdlMod::LCTRLMOD | SdlMod::LALTMOD),
         ]);
         assert_eq!(events, []);
+        assert_eq!(commands, []);
     }
 
     #[test]
     fn test_a_key_released_with_ctrl_held_still_releases_its_button() {
-        let events = defaults(&[
+        let (_, events) = defaults(&[
             key_down(SdlKeycode::D, SdlMod::NOMOD),
             key_up(SdlKeycode::D, SdlMod::LCTRLMOD),
         ]);
@@ -264,15 +284,17 @@ mod tests {
 
     #[test]
     fn test_key_repeats_press_nothing() {
-        let repeat = SdlEvent::KeyDown {
+        let repeat = |key| SdlEvent::KeyDown {
             timestamp: 0,
             window_id: 0,
-            keycode: Some(SdlKeycode::D),
+            keycode: Some(key),
             scancode: None,
             keymod: SdlMod::NOMOD,
             repeat: true,
         };
-        assert_eq!(defaults(&[repeat]), []);
+        let (commands, events) = defaults(&[repeat(SdlKeycode::D), repeat(SdlKeycode::F2)]);
+        assert_eq!(events, []);
+        assert_eq!(commands, []);
     }
 
     #[test]
@@ -282,7 +304,7 @@ mod tests {
         config.input.player1.a.push(middle);
         config.input.player1.b.push(middle);
 
-        let events = run(&config, &[mouse_down(SdlMouseButton::Middle)]);
+        let (_, events) = run(&config, &[mouse_down(SdlMouseButton::Middle)]);
         assert_eq!(
             events,
             [
@@ -293,8 +315,85 @@ mod tests {
     }
 
     #[test]
+    fn test_default_hotkeys_run_their_commands() {
+        let (commands, events) = defaults(&[
+            key_down(SdlKeycode::L, SdlMod::RCTRLMOD),
+            key_down(SdlKeycode::Escape, SdlMod::NOMOD),
+            key_down(SdlKeycode::F3, SdlMod::NOMOD),
+            key_down(SdlKeycode::F3, SdlMod::LCTRLMOD),
+            key_down(SdlKeycode::P, SdlMod::NOMOD),
+            key_down(SdlKeycode::R, SdlMod::LCTRLMOD),
+        ]);
+        assert_eq!(
+            commands,
+            [
+                Command::OpenRom,
+                Command::CloseRom,
+                Command::LoadLatestState,
+                Command::UndoLoadState,
+                Command::TogglePause,
+                Command::Reset,
+            ]
+        );
+        assert_eq!(events, []);
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn test_r_runs_the_plugin_and_ctrl_r_resets() {
+        let (commands, _) = defaults(&[
+            key_down(SdlKeycode::R, SdlMod::NOMOD),
+            key_down(SdlKeycode::R, SdlMod::RCTRLMOD),
+        ]);
+        assert_eq!(commands, [Command::RunPluginDefault, Command::Reset]);
+    }
+
+    #[test]
+    fn test_hotkeys_take_priority_over_snes_buttons() {
+        let mut config = RSnesConfig::default();
+        config.hotkeys.pause.push(InputBinding::key(SdlKeycode::D));
+
+        let (commands, events) = run(
+            &config,
+            &[
+                key_down(SdlKeycode::D, SdlMod::NOMOD),
+                key_up(SdlKeycode::D, SdlMod::NOMOD),
+            ],
+        );
+        assert_eq!(commands, [Command::TogglePause]);
+        // The release is harmless: the button was never pressed.
+        assert_eq!(events, [RSnesEvent::ButtonUp(SnesButton::A)]);
+    }
+
+    #[test]
+    fn test_hotkeys_can_be_any_input() {
+        let mut config = RSnesConfig::default();
+        config.hotkeys.save_state = vec![InputBinding::PadButton(SdlButton::Guide)];
+        config.hotkeys.pause = vec![InputBinding::Mouse(SdlMouseButton::X1)];
+        config.hotkeys.reset = vec![InputBinding::axis(SdlAxis::TriggerRight, true)];
+
+        let (commands, events) = run(
+            &config,
+            &[
+                pad_down(SdlButton::Guide),
+                mouse_down(SdlMouseButton::X1),
+                axis(SdlAxis::TriggerRight, 32_767),
+            ],
+        );
+        assert_eq!(
+            commands,
+            [
+                Command::QuickSaveState,
+                Command::TogglePause,
+                Command::Reset
+            ]
+        );
+        assert_eq!(events, []);
+    }
+
+    #[test]
     fn test_sticks_press_and_release_when_crossing_the_deadzone() {
-        let events = defaults(&[
+        let (_, events) = defaults(&[
             axis(SdlAxis::LeftX, -20_000),
             axis(SdlAxis::LeftX, -30_000),
             axis(SdlAxis::LeftX, 30_000),
@@ -319,7 +418,7 @@ mod tests {
         config.input.player1.l = vec![InputBinding::axis(SdlAxis::TriggerLeft, true)];
         config.input.player1.x = vec![InputBinding::axis(SdlAxis::RightY, false)];
 
-        let events = run(
+        let (_, events) = run(
             &config,
             &[
                 axis(SdlAxis::RightX, -30_000),
@@ -341,7 +440,7 @@ mod tests {
     #[test]
     fn test_the_config_file_rebinds() {
         let config: RSnesConfig = toml::from_str("[input.player1]\na = [\"K\"]\n").unwrap();
-        let events = run(
+        let (_, events) = run(
             &config,
             &[
                 key_down(SdlKeycode::D, SdlMod::NOMOD),
