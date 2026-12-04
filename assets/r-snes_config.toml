@@ -22,7 +22,11 @@ pause_when = [
 # An action left out keeps its default inputs, and [] unbinds it.
 # Names are case-insensitive. An input is one of:
 # - a keyboard key, by its SDL name: "D", "Return", "Right Shift", "Space",
-#   "Up", "F2", "Keypad 4"..., optionally with Ctrl: "Ctrl+L"
+#   "Up", "F2", "Keypad 4", "Left Ctrl", "Left GUI"..., optionally with
+#   modifiers held, in any order: "Ctrl+L", "Shift+F2", "Ctrl+Alt+Delete".
+#   The modifiers are Ctrl, Shift, Alt, GUI (the Windows, Cmd or Super key) and
+#   Mode (AltGr on some Linux keyboard layouts). A hotkey needs exactly its
+#   modifiers, a SNES button also works with other modifiers held
 # - a mouse button: "Mouse:Left", "Mouse:Middle", "Mouse:Right", "Mouse:X1", "Mouse:X2"
 # - a controller button, by its SDL name, named after its place on an Xbox
 #   controller: "Pad:a" (bottom), "Pad:b" (right), "Pad:x" (left), "Pad:y" (top),

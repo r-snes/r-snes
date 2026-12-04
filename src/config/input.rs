@@ -22,6 +22,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use egui_sdl2::sdl2;
+use enumset::{EnumSet, EnumSetType};
 use sdl2::controller::{Axis as SdlAxis, Button as SdlButton};
 use sdl2::keyboard::Keycode as SdlKeycode;
 use sdl2::mouse::MouseButton as SdlMouseButton;
@@ -33,7 +34,8 @@ use crate::gui::command::Command;
 /// A host input that can trigger an action.
 ///
 /// Written in the configuration file as a string (see [`FromStr`]):
-/// - a key, by its SDL name, optionally with Ctrl: "D", "Right Shift", "Ctrl+L";
+/// - a key, by its SDL name, optionally with modifiers in any order: "D",
+///   "Right Shift", "Ctrl+L", "Ctrl+Alt+Delete" (see [`Modifier`]);
 /// - a mouse button: "Mouse:Left", "Mouse:Middle", "Mouse:Right", "Mouse:X1", "Mouse:X2";
 /// - a controller button, by its SDL name: "Pad:a", "Pad:dpup", "Pad:leftshoulder";
 /// - a stick or trigger pushed one way, by its SDL axis name and a sign:
@@ -42,10 +44,11 @@ use crate::gui::command::Command;
 /// Names are case-insensitive.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum InputBinding {
-    /// A keyboard key, pressed with Ctrl held if `ctrl`, without otherwise.
+    /// A keyboard key, pressed with `mods` held. A hotkey needs exactly its
+    /// modifiers, a SNES button also works with other modifiers held.
     Key {
         key: SdlKeycode,
-        ctrl: bool,
+        mods: EnumSet<Modifier>,
     },
     Mouse(SdlMouseButton),
     PadButton(SdlButton),
@@ -57,14 +60,29 @@ pub enum InputBinding {
 }
 
 impl InputBinding {
-    /// A key pressed without Ctrl.
+    /// A key pressed without modifiers.
     pub const fn key(key: SdlKeycode) -> Self {
-        Self::Key { key, ctrl: false }
+        Self::Key {
+            key,
+            mods: EnumSet::empty(),
+        }
     }
 
-    /// A key pressed with Ctrl.
-    pub const fn ctrl(key: SdlKeycode) -> Self {
-        Self::Key { key, ctrl: true }
+    /// A key pressed with `mods` held, like
+    /// `key_with(SdlKeycode::Delete, Modifier::Ctrl | Modifier::Alt)`.
+    pub fn key_with(key: SdlKeycode, mods: impl Into<EnumSet<Modifier>>) -> Self {
+        Self::Key {
+            key,
+            mods: mods.into(),
+        }
+    }
+
+    /// The same input, without modifiers.
+    pub fn without_modifiers(self) -> Self {
+        match self {
+            Self::Key { key, .. } => Self::key(key),
+            other => other,
+        }
     }
 
     /// A stick or trigger pushed towards `positive` or negative values.
@@ -73,19 +91,66 @@ impl InputBinding {
     }
 
     /// The text shown next to menu entries: the configuration syntax, with
-    /// Escape shortened to "Esc".
+    /// Escape shortened to "Esc" and GUI named after the key of the OS.
     pub fn label(self) -> String {
         match self {
-            Self::Key {
-                key: SdlKeycode::Escape,
-                ctrl,
-            } => if ctrl { "Ctrl+Esc" } else { "Esc" }.to_owned(),
+            Self::Key { key, mods } => {
+                let mods: String = mods.iter().map(|m| format!("{}+", m.label())).collect();
+                let key = match key {
+                    SdlKeycode::Escape => "Esc".to_owned(),
+                    SdlKeycode::LGui => format!("Left {GUI_LABEL}"),
+                    SdlKeycode::RGui => format!("Right {GUI_LABEL}"),
+                    key => key.name(),
+                };
+                mods + &key
+            }
             other => other.to_string(),
         }
     }
 }
 
-const CTRL_PREFIX: &str = "Ctrl+";
+/// A key held while another key is pressed, like Ctrl in "Ctrl+L". The left
+/// and right keys of a modifier count as the same.
+#[derive(EnumSetType, Debug)]
+pub enum Modifier {
+    Ctrl,
+    Shift,
+    Alt,
+    /// The Windows key, Cmd on macOS, Super on Linux.
+    Gui,
+    /// AltGr on some Linux keyboard layouts.
+    Mode,
+}
+
+impl Modifier {
+    /// Its name in the configuration file.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Ctrl => "Ctrl",
+            Self::Shift => "Shift",
+            Self::Alt => "Alt",
+            Self::Gui => "GUI",
+            Self::Mode => "Mode",
+        }
+    }
+
+    /// Its name on screen: GUI is named after the key of the OS.
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Gui => GUI_LABEL,
+            other => other.name(),
+        }
+    }
+}
+
+/// The GUI key, as the OS names it.
+#[cfg(target_os = "windows")]
+const GUI_LABEL: &str = "Win";
+#[cfg(target_os = "macos")]
+const GUI_LABEL: &str = "Cmd";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const GUI_LABEL: &str = "Super";
+
 const MOUSE_PREFIX: &str = "Mouse:";
 const PAD_PREFIX: &str = "Pad:";
 
@@ -107,9 +172,11 @@ fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> 
 impl fmt::Display for InputBinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Self::Key { key, ctrl } => {
-                let ctrl = if ctrl { CTRL_PREFIX } else { "" };
-                write!(f, "{ctrl}{}", key.name())
+            Self::Key { key, mods } => {
+                for modifier in mods {
+                    write!(f, "{}+", modifier.name())?;
+                }
+                write!(f, "{}", key.name())
             }
             Self::Mouse(button) => {
                 let name = MOUSE_BUTTONS
@@ -170,13 +237,27 @@ impl FromStr for InputBinding {
             return parsed.ok_or_else(error);
         }
 
-        // "Ctrl++" is Ctrl with the + key, but "+" alone is the + key.
-        let (name, ctrl) = match strip_prefix_ignore_case(text, CTRL_PREFIX) {
-            Some(name) if !name.is_empty() => (name, true),
-            _ => (text, false),
-        };
+        // The modifiers come first, in any order.
+        let mut mods = EnumSet::empty();
+        let mut name = text;
+        'modifiers: loop {
+            for modifier in EnumSet::<Modifier>::all() {
+                if let Some(rest) = strip_prefix_ignore_case(name, modifier.name())
+                    .and_then(|rest| rest.strip_prefix('+'))
+                    && !rest.is_empty()
+                {
+                    // Written twice, like "Ctrl+Ctrl+L".
+                    if !mods.insert(modifier) {
+                        return Err(error());
+                    }
+                    name = rest;
+                    continue 'modifiers;
+                }
+            }
+            break;
+        }
         SdlKeycode::from_name(name)
-            .map(|key| Self::Key { key, ctrl })
+            .map(|key| Self::Key { key, mods })
             .ok_or_else(error)
     }
 }
@@ -263,6 +344,15 @@ impl PlayerInput {
         Self::BUTTONS
             .into_iter()
             .filter(|&b| self.inputs(b).contains(&input))
+            .collect()
+    }
+
+    /// The buttons that releasing `input` releases, whatever the modifiers.
+    pub fn buttons_released_by(&self, input: InputBinding) -> Vec<SnesButton> {
+        let input = input.without_modifiers();
+        Self::BUTTONS
+            .into_iter()
+            .filter(|&b| self.inputs(b).iter().any(|i| i.without_modifiers() == input))
             .collect()
     }
 }
@@ -358,19 +448,19 @@ impl Default for HotkeysConfig {
     fn default() -> Self {
         use InputBinding as I;
         Self {
-            open_rom: vec![I::ctrl(SdlKeycode::L)],
+            open_rom: vec![I::key_with(SdlKeycode::L, Modifier::Ctrl)],
             close_rom: vec![I::key(SdlKeycode::Escape)],
-            quit: vec![I::ctrl(SdlKeycode::Q)],
-            reset: vec![I::ctrl(SdlKeycode::R)],
+            quit: vec![I::key_with(SdlKeycode::Q, Modifier::Ctrl)],
+            reset: vec![I::key_with(SdlKeycode::R, Modifier::Ctrl)],
             pause: vec![I::key(SdlKeycode::P)],
             rom_info: vec![I::key(SdlKeycode::F1)],
             save_state: vec![I::key(SdlKeycode::F2)],
             load_latest_state: vec![I::key(SdlKeycode::F3)],
-            undo_load_state: vec![I::ctrl(SdlKeycode::F3)],
+            undo_load_state: vec![I::key_with(SdlKeycode::F3, Modifier::Ctrl)],
             save_state_window: vec![I::key(SdlKeycode::F4)],
-            reload_config: vec![I::ctrl(SdlKeycode::T)],
-            config_info: vec![I::ctrl(SdlKeycode::E)],
-            load_plugin: vec![I::ctrl(SdlKeycode::P)],
+            reload_config: vec![I::key_with(SdlKeycode::T, Modifier::Ctrl)],
+            config_info: vec![I::key_with(SdlKeycode::E, Modifier::Ctrl)],
+            load_plugin: vec![I::key_with(SdlKeycode::P, Modifier::Ctrl)],
             run_plugin: vec![I::key(SdlKeycode::R)],
         }
     }
@@ -391,7 +481,10 @@ mod tests {
         assert_eq!(parse("Right Shift"), InputBinding::key(SdlKeycode::RShift));
         assert_eq!(parse("Return"), InputBinding::key(SdlKeycode::Return));
         assert_eq!(parse("F2"), InputBinding::key(SdlKeycode::F2));
-        assert_eq!(parse("Ctrl+L"), InputBinding::ctrl(SdlKeycode::L));
+        assert_eq!(
+            parse("Ctrl+L"),
+            InputBinding::key_with(SdlKeycode::L, Modifier::Ctrl)
+        );
         assert_eq!(parse("Mouse:X1"), InputBinding::Mouse(SdlMouseButton::X1));
         assert_eq!(parse("Pad:a"), InputBinding::PadButton(SdlButton::A));
         assert_eq!(
@@ -429,7 +522,10 @@ mod tests {
     #[test]
     fn test_plus_is_a_key_too() {
         assert_eq!(parse("+"), InputBinding::key(SdlKeycode::Plus));
-        assert_eq!(parse("Ctrl++"), InputBinding::ctrl(SdlKeycode::Plus));
+        assert_eq!(
+            parse("Ctrl++"),
+            InputBinding::key_with(SdlKeycode::Plus, Modifier::Ctrl)
+        );
     }
 
     #[test]
@@ -439,6 +535,10 @@ mod tests {
             "Foo",
             "Ctrl+",
             "Ctrl+Foo",
+            "Shift+",
+            "Ctrl+Shift",
+            "Ctrl+Ctrl+L",
+            "GUI+Foo",
             "Mouse:Thumb",
             "Pad:z",
             "Pad:leftx",
@@ -461,9 +561,11 @@ mod tests {
         let others = [
             InputBinding::key(SdlKeycode::D),
             InputBinding::key(SdlKeycode::RShift),
-            InputBinding::ctrl(SdlKeycode::L),
+            InputBinding::key_with(SdlKeycode::L, Modifier::Ctrl),
             InputBinding::key(SdlKeycode::Plus),
-            InputBinding::ctrl(SdlKeycode::Plus),
+            InputBinding::key_with(SdlKeycode::Plus, Modifier::Ctrl),
+            InputBinding::key(SdlKeycode::LGui),
+            InputBinding::key_with(SdlKeycode::RGui, EnumSet::all()),
             InputBinding::Mouse(SdlMouseButton::Middle),
             InputBinding::PadButton(SdlButton::DPadUp),
             InputBinding::axis(SdlAxis::LeftY, false),
@@ -537,6 +639,63 @@ turbo = []
     }
 
     #[test]
+    fn test_modifiers_are_read_in_any_order() {
+        let ctrl_alt_delete =
+            InputBinding::key_with(SdlKeycode::Delete, Modifier::Ctrl | Modifier::Alt);
+        assert_eq!(parse("Ctrl+Alt+Delete"), ctrl_alt_delete);
+        assert_eq!(parse("alt+CTRL+delete"), ctrl_alt_delete);
+        assert_eq!(ctrl_alt_delete.to_string(), "Ctrl+Alt+Delete");
+    }
+
+    #[test]
+    fn test_every_modifier_is_read() {
+        for (text, modifier) in [
+            ("Ctrl+L", Modifier::Ctrl),
+            ("Shift+F2", Modifier::Shift),
+            ("Alt+Return", Modifier::Alt),
+            ("GUI+L", Modifier::Gui),
+            ("Mode+E", Modifier::Mode),
+        ] {
+            let InputBinding::Key { mods, .. } = parse(text) else {
+                panic!("{text} isn't a key");
+            };
+            assert_eq!(mods, EnumSet::only(modifier), "{text}");
+        }
+        assert_eq!(
+            parse("ctrl+shift+alt+gui+mode+k").to_string(),
+            "Ctrl+Shift+Alt+GUI+Mode+K"
+        );
+    }
+
+    #[test]
+    fn test_a_key_is_released_whatever_its_modifiers() {
+        let player = PlayerInput {
+            x: vec![parse("Ctrl+D")],
+            ..PlayerInput::default()
+        };
+        assert_eq!(
+            player.buttons_released_by(parse("D")),
+            [SnesButton::A, SnesButton::X]
+        );
+        assert_eq!(
+            player.buttons_released_by(parse("Shift+D")),
+            [SnesButton::A, SnesButton::X]
+        );
+        assert_eq!(player.buttons_released_by(parse("Pad:b")), [SnesButton::A]);
+    }
+
+    #[test]
+    fn test_labels_name_gui_after_the_os() {
+        assert_eq!(parse("GUI+L").label(), format!("{GUI_LABEL}+L"));
+        assert_eq!(parse("Left GUI").label(), format!("Left {GUI_LABEL}"));
+        assert_eq!(parse("Right GUI").label(), format!("Right {GUI_LABEL}"));
+        assert_eq!(
+            parse("Ctrl+GUI+Escape").label(),
+            format!("Ctrl+{GUI_LABEL}+Esc")
+        );
+    }
+
+    #[test]
     fn test_labels_shorten_escape() {
         assert_eq!(parse("Escape").label(), "Esc");
         assert_eq!(parse("Ctrl+Escape").label(), "Ctrl+Esc");
@@ -576,7 +735,7 @@ quit = [\"Ctrl+Q\", \"Pad:guide\"]
         assert_eq!(
             hotkeys.quit,
             [
-                InputBinding::ctrl(SdlKeycode::Q),
+                InputBinding::key_with(SdlKeycode::Q, Modifier::Ctrl),
                 InputBinding::PadButton(SdlButton::Guide)
             ]
         );
