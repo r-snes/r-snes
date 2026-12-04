@@ -289,12 +289,36 @@ pub struct InputConfig {
     pub player2: PlayerInput,
 }
 
+impl InputConfig {
+    /// The inputs of `player`.
+    pub fn player(&self, player: Player) -> &PlayerInput {
+        match player {
+            Player::One => &self.player1,
+            Player::Two => &self.player2,
+        }
+    }
+}
+
 impl Default for InputConfig {
     fn default() -> Self {
         Self {
             player1: PlayerInput::default(),
             player2: PlayerInput::player2(),
         }
+    }
+}
+
+/// A player, playing the SNES controller in its port.
+#[derive(EnumSetType, Debug)]
+pub enum Player {
+    One,
+    Two,
+}
+
+impl Player {
+    /// Its controller port: 0 for player 1, 1 for player 2.
+    pub fn port(self) -> usize {
+        self as usize
     }
 }
 

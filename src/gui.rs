@@ -25,6 +25,7 @@ use sdl2::video::Window as SdlWindow;
 
 use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH};
 
+use crate::config::input::Player;
 #[cfg(not(tarpaulin_include))]
 use crate::config::{self, LoadedConfig, RSnesConfig};
 #[cfg(not(tarpaulin_include))]
@@ -57,9 +58,10 @@ pub struct Gui {
     state: GuiState,
 
     _controller_subsystem: sdl2::GameControllerSubsystem,
-    controller: Option<SdlGameController>,
-    /// Which stick and trigger directions are held past the deadzone.
-    held_axes: input::HeldAxes,
+    /// The open controllers.
+    controllers: Vec<SdlGameController>,
+    /// The player of each controller, and where its sticks are pushed.
+    pads: input::Pads,
 }
 
 /// Everything the GUI might need to display, handed in fresh each frame.
@@ -131,11 +133,11 @@ pub enum RSnesEvent {
     /// Pause or resume emulation
     TogglePause,
 
-    /// A key mapped to an emulated button has been pressed
-    ButtonDown(SnesButton),
+    /// A key mapped to an emulated button of a player has been pressed
+    ButtonDown(Player, SnesButton),
 
-    /// A key mapped to an emulated button has been released
-    ButtonUp(SnesButton),
+    /// A key mapped to an emulated button of a player has been released
+    ButtonUp(Player, SnesButton),
 
     /// Save the game to the first free save slot, or over the oldest one
     QuickSaveState,
@@ -290,15 +292,10 @@ impl Gui {
         // into the pump, without it the pad opens fine but never emits anything.
         let controller_subsystem = sdl_ctx.game_controller()?;
         controller_subsystem.set_event_state(true);
-        let controller = (0..controller_subsystem.num_joysticks().unwrap_or(0))
-            .find_map(|i| controller_subsystem.open(i).ok());
-        log::info!(
-            "Controller: {} joystick(s) found, opened: {}",
-            controller_subsystem.num_joysticks().unwrap_or(0),
-            controller.as_ref().map_or("none", |c| c.name().leak())
-        );
+        let joysticks = controller_subsystem.num_joysticks().unwrap_or(0);
+        log::info!("Controller: {joysticks} joystick(s) found");
 
-        Ok(Gui {
+        let mut gui = Gui {
             _sdl_ctx: sdl_ctx,
             canvas,
             egui_canvas,
@@ -307,9 +304,44 @@ impl Gui {
             framebuffer_texture: None,
             state: GuiState::new(config_load),
             _controller_subsystem: controller_subsystem,
-            controller,
-            held_axes: input::HeldAxes::default(),
-        })
+            controllers: Vec::new(),
+            pads: input::Pads::default(),
+        };
+        for index in 0..joysticks {
+            if gui._controller_subsystem.is_game_controller(index) {
+                gui.open_controller(index);
+            }
+        }
+        Ok(gui)
+    }
+
+    /// Opens the controller at joystick `index`: it plays the first player
+    /// without a controller.
+    fn open_controller(&mut self, index: u32) {
+        let controller = match self._controller_subsystem.open(index) {
+            Ok(controller) => controller,
+            Err(e) => {
+                log::warn!("Couldn't open controller {index}: {e}");
+                return;
+            }
+        };
+        let id = controller.instance_id();
+        // SDL also announces the controllers already opened at startup.
+        if self.controllers.iter().any(|c| c.instance_id() == id) {
+            return;
+        }
+        match self.pads.add(id) {
+            Some(player) => log::info!(
+                "Controller opened: {}, player {}",
+                controller.name(),
+                player.port() + 1
+            ),
+            None => log::info!(
+                "Controller opened: {}, every player has a controller",
+                controller.name()
+            ),
+        }
+        self.controllers.push(controller);
     }
 
     // Setup fonts (call once during initialization)
@@ -550,18 +582,19 @@ impl Gui {
             }
 
             match &event {
+                // `which` is the joystick index when added, the instance id when removed.
                 SdlEvent::ControllerDeviceAdded { which, .. } => {
-                    log::info!("Controller added: index {which}");
-                    if self.controller.is_none() {
-                        self.controller = self._controller_subsystem.open(*which).ok();
-                    }
+                    self.open_controller(*which);
                     continue;
                 }
                 SdlEvent::ControllerDeviceRemoved { which, .. } => {
-                    log::info!("Controller removed: index {which}");
-                    if self.controller.as_ref().is_some_and(|c| c.instance_id() == *which) {
-                        self.controller = None;
+                    log::info!("Controller removed: {which}");
+                    if let Some(index) =
+                        self.controllers.iter().position(|c| c.instance_id() == *which)
+                    {
+                        self.controllers.remove(index);
                     }
+                    self.pads.remove(*which, &mut out);
                     continue;
                 }
                 _ => {}
@@ -573,8 +606,15 @@ impl Gui {
             }
 
             let mut hotkeys = Vec::new();
-            for edge in input::input_edges(&event, &mut self.held_axes) {
-                input::route(edge, &self.state.config_load.config, &mut hotkeys, &mut out);
+            let players = self.pads.players_of(&event);
+            for edge in input::input_edges(&event, &mut self.pads) {
+                input::route(
+                    edge,
+                    players,
+                    &self.state.config_load.config,
+                    &mut hotkeys,
+                    &mut out,
+                );
             }
             for cmd in hotkeys {
                 // Escape closes the open overlays first, before closing the
