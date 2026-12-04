@@ -2,14 +2,15 @@
 //! the keybinds of the configuration (see [`crate::config::input`]).
 
 use egui_sdl2::sdl2;
+use enumset::EnumSet;
 use sdl2::controller::Axis as SdlAxis;
 use sdl2::event::Event as SdlEvent;
-use sdl2::keyboard::Mod as SdlMod;
+use sdl2::keyboard::{Keycode as SdlKeycode, Mod as SdlMod};
 
 use super::RSnesEvent;
 use super::command::Command;
 use crate::config::RSnesConfig;
-use crate::config::input::InputBinding;
+use crate::config::input::{InputBinding, Modifier};
 
 /// How far a stick or trigger must be pushed to count as pressed: about 40%
 /// of its range.
@@ -94,11 +95,55 @@ impl HeldAxes {
     }
 }
 
+/// The keys of each modifier, with the SDL flag each of them sets. The lock
+/// flags (Num Lock, Caps Lock, Scroll Lock) aren't modifiers: they stay on.
+const MODIFIER_KEYS: [(Modifier, &[(SdlKeycode, SdlMod)]); 5] = [
+    (
+        Modifier::Ctrl,
+        &[
+            (SdlKeycode::LCtrl, SdlMod::LCTRLMOD),
+            (SdlKeycode::RCtrl, SdlMod::RCTRLMOD),
+        ],
+    ),
+    (
+        Modifier::Shift,
+        &[
+            (SdlKeycode::LShift, SdlMod::LSHIFTMOD),
+            (SdlKeycode::RShift, SdlMod::RSHIFTMOD),
+        ],
+    ),
+    (
+        Modifier::Alt,
+        &[
+            (SdlKeycode::LAlt, SdlMod::LALTMOD),
+            (SdlKeycode::RAlt, SdlMod::RALTMOD),
+        ],
+    ),
+    (
+        Modifier::Gui,
+        &[
+            (SdlKeycode::LGui, SdlMod::LGUIMOD),
+            (SdlKeycode::RGui, SdlMod::RGUIMOD),
+        ],
+    ),
+    (Modifier::Mode, &[(SdlKeycode::Mode, SdlMod::MODEMOD)]),
+];
+
+/// The modifiers held while `key` is pressed. A key never modifies itself:
+/// SDL counts a modifier key as held in its own press, so Left Ctrl alone
+/// would be "Ctrl+Left Ctrl".
+fn held_modifiers(key: SdlKeycode, keymod: SdlMod) -> EnumSet<Modifier> {
+    MODIFIER_KEYS
+        .iter()
+        .filter(|(_, keys)| keys.iter().any(|&(k, flag)| k != key && keymod.intersects(flag)))
+        .map(|&(modifier, _)| modifier)
+        .collect()
+}
+
 /// The inputs `event` presses or releases.
 ///
-/// Key repeats and keys pressed with Alt held press nothing. A released key
-/// is released both with and without Ctrl, so a SNES button can't get stuck
-/// when Ctrl is pressed while its key is held.
+/// A key is pressed with the modifiers held, and released without them (see
+/// [`route`]). Key repeats press nothing.
 pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge> {
     match *event {
         SdlEvent::KeyDown { repeat: true, .. } => Vec::new(),
@@ -107,18 +152,12 @@ pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge>
             keymod,
             ..
         } => {
-            if keymod.intersects(SdlMod::LALTMOD | SdlMod::RALTMOD) {
-                return Vec::new();
-            }
-            let ctrl = keymod.intersects(SdlMod::LCTRLMOD | SdlMod::RCTRLMOD);
-            vec![InputEdge::press(InputBinding::Key { key, ctrl })]
+            let mods = held_modifiers(key, keymod);
+            vec![InputEdge::press(InputBinding::key_with(key, mods))]
         }
         SdlEvent::KeyUp {
             keycode: Some(key), ..
-        } => vec![
-            InputEdge::release(InputBinding::key(key)),
-            InputEdge::release(InputBinding::ctrl(key)),
-        ],
+        } => vec![InputEdge::release(InputBinding::key(key))],
         SdlEvent::MouseButtonDown { mouse_btn, .. } => {
             vec![InputEdge::press(InputBinding::Mouse(mouse_btn))]
         }
@@ -136,28 +175,38 @@ pub fn input_edges(event: &SdlEvent, held_axes: &mut HeldAxes) -> Vec<InputEdge>
     }
 }
 
-/// What `edge` does with the keybinds of `config`: a press runs the hotkeys
-/// of the input, or presses its SNES buttons if it has no hotkey (hotkeys take
-/// priority). A release releases its SNES buttons.
+/// What `edge` does with the keybinds of `config`.
+///
+/// A press runs the hotkeys of the input, which need exactly its modifiers.
+/// Without hotkeys, it presses the SNES buttons of the input, or else of the
+/// key without modifiers: holding a modifier doesn't stop the other buttons.
+///
+/// A release releases the SNES buttons of the input whatever the modifiers,
+/// since they may have changed since the press.
 pub fn route(
     edge: InputEdge,
     config: &RSnesConfig,
     commands: &mut Vec<Command>,
     events: &mut Vec<RSnesEvent>,
 ) {
-    if edge.pressed {
-        let hotkeys = config.hotkeys.commands_of(edge.input);
-        if !hotkeys.is_empty() {
-            commands.extend(hotkeys);
-            return;
-        }
+    let player = &config.input.player1;
+    if !edge.pressed {
+        let buttons = player.buttons_released_by(edge.input);
+        events.extend(buttons.into_iter().map(RSnesEvent::ButtonUp));
+        return;
     }
-    let buttons = config.input.player1.buttons_of(edge.input).into_iter();
-    if edge.pressed {
-        events.extend(buttons.map(RSnesEvent::ButtonDown));
-    } else {
-        events.extend(buttons.map(RSnesEvent::ButtonUp));
+
+    let hotkeys = config.hotkeys.commands_of(edge.input);
+    if !hotkeys.is_empty() {
+        commands.extend(hotkeys);
+        return;
     }
+    let mut buttons = player.buttons_of(edge.input);
+    let bare = edge.input.without_modifiers();
+    if buttons.is_empty() && bare != edge.input {
+        buttons = player.buttons_of(bare);
+    }
+    events.extend(buttons.into_iter().map(RSnesEvent::ButtonDown));
 }
 
 #[cfg(test)]
@@ -165,7 +214,6 @@ mod tests {
     use super::*;
     use crate::gui::SnesButton;
     use sdl2::controller::Button as SdlButton;
-    use sdl2::keyboard::Keycode as SdlKeycode;
     use sdl2::mouse::MouseButton as SdlMouseButton;
 
     fn key_down(key: SdlKeycode, keymod: SdlMod) -> SdlEvent {
@@ -255,31 +303,134 @@ mod tests {
     }
 
     #[test]
-    fn test_keys_with_ctrl_or_alt_press_nothing() {
+    fn test_held_modifiers_dont_stop_snes_buttons() {
         let (commands, events) = defaults(&[
             key_down(SdlKeycode::D, SdlMod::LCTRLMOD),
             key_down(SdlKeycode::D, SdlMod::RALTMOD),
-            // Ctrl+L is a hotkey, but not L, nor Ctrl+Alt+L.
-            key_down(SdlKeycode::L, SdlMod::NOMOD),
-            key_down(SdlKeycode::L, SdlMod::LCTRLMOD | SdlMod::LALTMOD),
+            key_down(SdlKeycode::D, SdlMod::LSHIFTMOD | SdlMod::RGUIMOD),
         ]);
-        assert_eq!(events, []);
+        assert_eq!(
+            events,
+            [
+                RSnesEvent::ButtonDown(SnesButton::A),
+                RSnesEvent::ButtonDown(SnesButton::A),
+                RSnesEvent::ButtonDown(SnesButton::A),
+            ]
+        );
         assert_eq!(commands, []);
     }
 
     #[test]
-    fn test_a_key_released_with_ctrl_held_still_releases_its_button() {
+    fn test_hotkeys_need_their_exact_modifiers() {
+        let (commands, events) = defaults(&[
+            // Ctrl+L is a hotkey, but not L, nor Ctrl+Alt+L.
+            key_down(SdlKeycode::L, SdlMod::NOMOD),
+            key_down(SdlKeycode::L, SdlMod::LCTRLMOD | SdlMod::LALTMOD),
+            key_down(SdlKeycode::P, SdlMod::LSHIFTMOD),
+            // AltGr on Windows is Ctrl+Alt: AltGr+E isn't Ctrl+E, it presses
+            // the SNES button of E.
+            key_down(SdlKeycode::E, SdlMod::LCTRLMOD | SdlMod::RALTMOD),
+        ]);
+        assert_eq!(commands, []);
+        assert_eq!(events, [RSnesEvent::ButtonDown(SnesButton::R)]);
+    }
+
+    #[test]
+    fn test_snes_buttons_try_the_exact_modifiers_first() {
+        let mut config = RSnesConfig::default();
+        config.input.player1.x = vec![InputBinding::key_with(SdlKeycode::D, Modifier::Ctrl)];
+
+        let (_, events) = run(
+            &config,
+            &[
+                key_down(SdlKeycode::D, SdlMod::RCTRLMOD),
+                key_down(SdlKeycode::D, SdlMod::NOMOD),
+            ],
+        );
+        assert_eq!(
+            events,
+            [
+                RSnesEvent::ButtonDown(SnesButton::X),
+                RSnesEvent::ButtonDown(SnesButton::A),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_key_released_with_modifiers_held_still_releases_its_button() {
         let (_, events) = defaults(&[
             key_down(SdlKeycode::D, SdlMod::NOMOD),
-            key_up(SdlKeycode::D, SdlMod::LCTRLMOD),
+            key_up(SdlKeycode::D, SdlMod::LCTRLMOD | SdlMod::LALTMOD),
+            key_down(SdlKeycode::S, SdlMod::LSHIFTMOD),
+            key_up(SdlKeycode::S, SdlMod::NOMOD),
         ]);
         assert_eq!(
             events,
             [
                 RSnesEvent::ButtonDown(SnesButton::A),
                 RSnesEvent::ButtonUp(SnesButton::A),
+                RSnesEvent::ButtonDown(SnesButton::B),
+                RSnesEvent::ButtonUp(SnesButton::B),
             ]
         );
+    }
+
+    #[test]
+    fn test_modifier_keys_can_be_bound_alone() {
+        let mut config = RSnesConfig::default();
+        config.input.player1.a = vec![InputBinding::key(SdlKeycode::LCtrl)];
+        config.input.player1.b = vec![InputBinding::key(SdlKeycode::LAlt)];
+        config.hotkeys.pause = vec![InputBinding::key(SdlKeycode::RGui)];
+
+        // SDL counts each modifier key as held in its own press.
+        let (commands, events) = run(
+            &config,
+            &[
+                key_down(SdlKeycode::LCtrl, SdlMod::LCTRLMOD),
+                // Ctrl is held: Ctrl+Left Alt falls back to Left Alt.
+                key_down(SdlKeycode::LAlt, SdlMod::LCTRLMOD | SdlMod::LALTMOD),
+                key_up(SdlKeycode::LCtrl, SdlMod::LALTMOD),
+                key_up(SdlKeycode::LAlt, SdlMod::NOMOD),
+                key_down(SdlKeycode::RGui, SdlMod::RGUIMOD),
+            ],
+        );
+        assert_eq!(
+            events,
+            [
+                RSnesEvent::ButtonDown(SnesButton::A),
+                RSnesEvent::ButtonDown(SnesButton::B),
+                RSnesEvent::ButtonUp(SnesButton::A),
+                RSnesEvent::ButtonUp(SnesButton::B),
+            ]
+        );
+        assert_eq!(commands, [Command::TogglePause]);
+    }
+
+    #[test]
+    fn test_lock_keys_are_not_modifiers() {
+        let locks = SdlMod::CAPSMOD | SdlMod::NUMMOD | SdlMod::RESERVEDMOD;
+        let (commands, events) = defaults(&[
+            key_down(SdlKeycode::F2, locks),
+            key_down(SdlKeycode::L, locks | SdlMod::LCTRLMOD),
+            key_down(SdlKeycode::D, locks),
+        ]);
+        assert_eq!(commands, [Command::QuickSaveState, Command::OpenRom]);
+        assert_eq!(events, [RSnesEvent::ButtonDown(SnesButton::A)]);
+    }
+
+    #[test]
+    fn test_every_modifier_is_seen() {
+        let mut config = RSnesConfig::default();
+        let all = |key| InputBinding::key_with(key, EnumSet::all());
+        config.hotkeys.pause = vec![all(SdlKeycode::K)];
+
+        let every_flag = SdlMod::LCTRLMOD
+            | SdlMod::RSHIFTMOD
+            | SdlMod::LALTMOD
+            | SdlMod::RGUIMOD
+            | SdlMod::MODEMOD;
+        let (commands, _) = run(&config, &[key_down(SdlKeycode::K, every_flag)]);
+        assert_eq!(commands, [Command::TogglePause]);
     }
 
     #[test]
