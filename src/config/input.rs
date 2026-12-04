@@ -71,6 +71,18 @@ impl InputBinding {
     pub const fn axis(axis: SdlAxis, positive: bool) -> Self {
         Self::PadAxis { axis, positive }
     }
+
+    /// The text shown next to menu entries: the configuration syntax, with
+    /// Escape shortened to "Esc".
+    pub fn label(self) -> String {
+        match self {
+            Self::Key {
+                key: SdlKeycode::Escape,
+                ctrl,
+            } => if ctrl { "Ctrl+Esc" } else { "Esc" }.to_owned(),
+            other => other.to_string(),
+        }
+    }
 }
 
 const CTRL_PREFIX: &str = "Ctrl+";
@@ -335,6 +347,11 @@ impl HotkeysConfig {
             .filter(|&cmd| self.inputs(cmd).contains(&input))
             .collect()
     }
+
+    /// What the menu shows next to `cmd`: its first input, if any.
+    pub fn label(&self, cmd: Command) -> Option<String> {
+        self.inputs(cmd).first().map(|input| input.label())
+    }
 }
 
 impl Default for HotkeysConfig {
@@ -517,6 +534,30 @@ turbo = []
                 assert_eq!(player.buttons_of(input), [button]);
             }
         }
+    }
+
+    #[test]
+    fn test_labels_shorten_escape() {
+        assert_eq!(parse("Escape").label(), "Esc");
+        assert_eq!(parse("Ctrl+Escape").label(), "Ctrl+Esc");
+        assert_eq!(parse("Ctrl+L").label(), "Ctrl+L");
+        assert_eq!(parse("Pad:start").label(), "Pad:start");
+    }
+
+    #[test]
+    fn test_the_menu_shows_the_first_hotkey() {
+        let mut hotkeys = HotkeysConfig::default();
+        assert_eq!(hotkeys.label(Command::OpenRom).as_deref(), Some("Ctrl+L"));
+        assert_eq!(hotkeys.label(Command::CloseRom).as_deref(), Some("Esc"));
+        assert_eq!(hotkeys.label(Command::ToggleRomInfo).as_deref(), Some("F1"));
+
+        hotkeys.pause = vec![parse("Pad:start"), parse("P")];
+        assert_eq!(
+            hotkeys.label(Command::TogglePause).as_deref(),
+            Some("Pad:start")
+        );
+        hotkeys.pause = vec![];
+        assert_eq!(hotkeys.label(Command::TogglePause), None);
     }
 
     #[test]
