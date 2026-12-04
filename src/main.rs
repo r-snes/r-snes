@@ -21,7 +21,7 @@ mod test_utils;
 
 use crate::{
     audio::GameAudio,
-    config::{ConfigLoadError, RSnesConfig},
+    config::{ConfigLoadError, RSnesConfig, input::Player},
     gui::{Gui, GuiFrameData, RSnesEvent, SlotAction, SnesButton},
     rsnes::{RSnesCore, RSnesEmu},
     save_state::{SaveStateError, slots::GameSaveStates},
@@ -46,12 +46,12 @@ type IdleExit = (RSnesEvent, Option<Plugin>);
 #[cfg(not(feature = "plugins"))]
 type IdleExit = RSnesEvent;
 
-/// Update the host-side port-1 controller state for a single button. Goes through
+/// Update the host-side controller state of `player` for a single button. Goes through
 /// `core_mut()` so it works whether the core is held directly or behind an
 /// `Rc<RefCell<...>>` (plugins feature).
 /// The emulated pad only sees it when the game latches the controllers.
-fn set_button(emu: &mut RSnesEmu, button: SnesButton, pressed: bool) {
-    emu.core_mut().joypads[0].set(button, pressed);
+fn set_button(emu: &mut RSnesEmu, player: Player, button: SnesButton, pressed: bool) {
+    emu.core_mut().joypads[player.port()].set(button, pressed);
 }
 
 /// Runs `action` on the game's save states, or gives the error that made them
@@ -209,11 +209,11 @@ fn gui_emu_loop(
                     emu.core_mut().reset();
                     audio.reset(gui);
                 }
-                RSnesEvent::ButtonDown(button) => {
-                    set_button(&mut emu, button, true);
+                RSnesEvent::ButtonDown(player, button) => {
+                    set_button(&mut emu, player, button, true);
                 }
-                RSnesEvent::ButtonUp(button) => {
-                    set_button(&mut emu, button, false);
+                RSnesEvent::ButtonUp(player, button) => {
+                    set_button(&mut emu, player, button, false);
                 }
 
                 // Loads keep the paused/running state; the queued sound
