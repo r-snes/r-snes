@@ -15,6 +15,8 @@ pub struct RSnesConfig {
     pub general: GeneralConfig,
     /// the inputs of the SNES controllers
     pub input: input::InputConfig,
+    /// the inputs of the menu commands
+    pub hotkeys: input::HotkeysConfig,
     // commented out because unused, and somehow #[expect]
     // doesn't work to silence the warning
     // /// options about how we should handle the config file

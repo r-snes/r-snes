@@ -85,7 +85,7 @@ impl Shortcut {
 
 impl Command {
     /// Every command, in the order shortcuts are matched.
-    const ALL: &[Command] = &[
+    pub const ALL: &[Command] = &[
         Command::OpenRom,
         Command::CloseRom,
         Command::Quit,

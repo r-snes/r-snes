@@ -1,16 +1,19 @@
-//! Keybinds: the inputs of every SNES button, in the `[input]` section of the
-//! configuration file.
+//! Keybinds: the inputs of every SNES button and every hotkey, in the
+//! `[input]` and `[hotkeys]` sections of the configuration file.
 //!
-//! Each button lists the inputs that press it, keyboard, mouse and
+//! Each action lists the inputs that trigger it, keyboard, mouse and
 //! controller alike:
 //!
 //! ```toml
 //! [input.player1]
 //! a = ["D", "Pad:b"]
+//!
+//! [hotkeys]
+//! open_rom = ["Ctrl+L"]
 //! ```
 //!
-//! A button the file leaves out keeps its default inputs, so a file only
-//! needs the buttons it changes.
+//! An action the file leaves out keeps its default inputs, so a file only
+//! needs the actions it changes.
 //!
 //! An input is written as a string, like "D", "Ctrl+L", "Mouse:Left",
 //! "Pad:a" or "Pad:leftx-" (see [`InputBinding`]).
@@ -25,6 +28,7 @@ use sdl2::mouse::MouseButton as SdlMouseButton;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::gui::SnesButton;
+use crate::gui::command::Command;
 
 /// A host input that can trigger an action.
 ///
@@ -278,6 +282,83 @@ impl Default for PlayerInput {
     }
 }
 
+/// The `[hotkeys]` section: the inputs of the menu commands. They take
+/// priority over the SNES controller.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(PartialEq, Eq, Debug))]
+#[serde(deny_unknown_fields, default)]
+pub struct HotkeysConfig {
+    pub open_rom: Vec<InputBinding>,
+    pub close_rom: Vec<InputBinding>,
+    pub quit: Vec<InputBinding>,
+    pub reset: Vec<InputBinding>,
+    pub pause: Vec<InputBinding>,
+    pub rom_info: Vec<InputBinding>,
+    pub save_state: Vec<InputBinding>,
+    pub load_latest_state: Vec<InputBinding>,
+    pub undo_load_state: Vec<InputBinding>,
+    pub save_state_window: Vec<InputBinding>,
+    pub reload_config: Vec<InputBinding>,
+    pub config_info: Vec<InputBinding>,
+    pub load_plugin: Vec<InputBinding>,
+    pub run_plugin: Vec<InputBinding>,
+}
+
+impl HotkeysConfig {
+    /// The inputs that run `cmd`.
+    pub fn inputs(&self, cmd: Command) -> &[InputBinding] {
+        match cmd {
+            Command::OpenRom => &self.open_rom,
+            Command::CloseRom => &self.close_rom,
+            Command::Quit => &self.quit,
+            Command::Reset => &self.reset,
+            Command::TogglePause => &self.pause,
+            Command::ToggleRomInfo => &self.rom_info,
+            Command::QuickSaveState => &self.save_state,
+            Command::LoadLatestState => &self.load_latest_state,
+            Command::UndoLoadState => &self.undo_load_state,
+            Command::ChooseSaveState => &self.save_state_window,
+            Command::ReloadConfig => &self.reload_config,
+            Command::ToggleConfigErrors => &self.config_info,
+            #[cfg(feature = "plugins")]
+            Command::LoadPlugin => &self.load_plugin,
+            #[cfg(feature = "plugins")]
+            Command::RunPluginDefault => &self.run_plugin,
+        }
+    }
+
+    /// The commands that `input` runs.
+    pub fn commands_of(&self, input: InputBinding) -> Vec<Command> {
+        Command::ALL
+            .iter()
+            .copied()
+            .filter(|&cmd| self.inputs(cmd).contains(&input))
+            .collect()
+    }
+}
+
+impl Default for HotkeysConfig {
+    fn default() -> Self {
+        use InputBinding as I;
+        Self {
+            open_rom: vec![I::ctrl(SdlKeycode::L)],
+            close_rom: vec![I::key(SdlKeycode::Escape)],
+            quit: vec![I::ctrl(SdlKeycode::Q)],
+            reset: vec![I::ctrl(SdlKeycode::R)],
+            pause: vec![I::key(SdlKeycode::P)],
+            rom_info: vec![I::key(SdlKeycode::F1)],
+            save_state: vec![I::key(SdlKeycode::F2)],
+            load_latest_state: vec![I::key(SdlKeycode::F3)],
+            undo_load_state: vec![I::ctrl(SdlKeycode::F3)],
+            save_state_window: vec![I::key(SdlKeycode::F4)],
+            reload_config: vec![I::ctrl(SdlKeycode::T)],
+            config_info: vec![I::ctrl(SdlKeycode::E)],
+            load_plugin: vec![I::ctrl(SdlKeycode::P)],
+            run_plugin: vec![I::key(SdlKeycode::R)],
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,7 +436,11 @@ mod tests {
     #[test]
     fn test_inputs_are_written_as_they_are_read() {
         let player = PlayerInput::default();
-        let defaults = PlayerInput::BUTTONS.iter().flat_map(|&button| player.inputs(button));
+        let hotkeys = HotkeysConfig::default();
+        let defaults = PlayerInput::BUTTONS
+            .iter()
+            .flat_map(|&button| player.inputs(button))
+            .chain(Command::ALL.iter().flat_map(|&cmd| hotkeys.inputs(cmd)));
         let others = [
             InputBinding::key(SdlKeycode::D),
             InputBinding::key(SdlKeycode::RShift),
@@ -430,6 +515,60 @@ turbo = []
         for button in PlayerInput::BUTTONS {
             for &input in player.inputs(button) {
                 assert_eq!(player.buttons_of(input), [button]);
+            }
+        }
+    }
+
+    #[test]
+    fn test_a_left_out_hotkey_keeps_its_defaults() {
+        let config: RSnesConfig = toml::from_str(
+            "[hotkeys]
+pause = []
+quit = [\"Ctrl+Q\", \"Pad:guide\"]
+",
+        )
+        .unwrap();
+        let defaults = HotkeysConfig::default();
+
+        let hotkeys = &config.hotkeys;
+        assert_eq!(hotkeys.pause, []);
+        assert_eq!(
+            hotkeys.quit,
+            [
+                InputBinding::ctrl(SdlKeycode::Q),
+                InputBinding::PadButton(SdlButton::Guide)
+            ]
+        );
+        assert_eq!(hotkeys.open_rom, defaults.open_rom);
+    }
+
+    #[test]
+    fn test_an_unknown_hotkey_is_a_config_error() {
+        let unknown_hotkey = toml::from_str::<RSnesConfig>(
+            "[hotkeys]
+fly = []
+",
+        );
+        assert!(unknown_hotkey.is_err());
+    }
+
+    #[test]
+    fn test_every_command_is_found_from_its_default_hotkeys() {
+        let hotkeys = HotkeysConfig::default();
+        for &cmd in Command::ALL {
+            for &input in hotkeys.inputs(cmd) {
+                assert_eq!(hotkeys.commands_of(input), [cmd], "{input}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_default_hotkeys_dont_hide_default_buttons() {
+        let hotkeys = HotkeysConfig::default();
+        let player = PlayerInput::default();
+        for button in PlayerInput::BUTTONS {
+            for &input in player.inputs(button) {
+                assert_eq!(hotkeys.commands_of(input), [], "{input}");
             }
         }
     }
