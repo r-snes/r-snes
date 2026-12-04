@@ -27,25 +27,21 @@ fn main() {
     println!("cargo::rustc-env=CPU_CYCLE_IMPL_FILE={impl_file}");
 
     let import_macros = format!(r#"
-    #[macro_export]
     /// Include the enum definition (expands to a call to `include!`)
+    #[macro_export]
     macro_rules! include_cycle_enum {{
         () => {{
             include!("{enum_file}");
         }}
     }}
-    // /// Include the enum definition (expands to a call to `include!`)
-    // pub use include_cycle_enum;
 
-    #[macro_export]
     /// Include the impl definition (expands to a call to `include!`)
+    #[macro_export]
     macro_rules! include_cycle_impl {{
         () => {{
             include!("{impl_file}");
         }}
     }}
-    // /// Include the impl definition (expands to a call to `include!`)
-    // pub use include_cycle_impl;
     "#);
     std::fs::write(&import_macros_file, &import_macros).unwrap();
     println!("cargo::rustc-env=IMPORT_MACROS_FILE={import_macros_file}");
