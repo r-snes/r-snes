@@ -1,4 +1,9 @@
+use egui_sdl2::sdl2;
+use sdl2::event::Event as SdlEvent;
+use sdl2::keyboard::Keycode as SdlKeycode;
+
 use super::SnesButton;
+use super::input::{STICK_DEADZONE, held_modifiers, is_modifier_key};
 use crate::config::RSnesConfig;
 use crate::config::input::{InputBinding, Player};
 
@@ -65,6 +70,93 @@ impl BindTarget {
     }
 }
 
+/// What a captured input does to the row it is captured for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BindMode {
+    /// Becomes the row's only input.
+    Replace,
+    /// Adds to the row's inputs.
+    Add,
+}
+
+/// A row waiting for the user to press the input to bind. Only Escape can cancel it.
+#[derive(Clone, Debug)]
+pub struct Listening {
+    pub target: BindTarget,
+    pub mode: BindMode,
+    /// The modifier key pressed last. Is bound alone if released first.
+    pub modifier: Option<SdlKeycode>,
+}
+
+impl Listening {
+    pub fn new(target: BindTarget, mode: BindMode) -> Self {
+        Self {
+            target,
+            mode,
+            modifier: None,
+        }
+    }
+
+    /// What `event` means to the row.
+    ///
+    /// A key is bound with the modifiers held. A modifier key waits for the
+    /// key it goes with, and is bound alone if released first.
+    pub fn capture(&mut self, event: &SdlEvent) -> Capture {
+        match *event {
+            SdlEvent::KeyDown {
+                keycode: Some(SdlKeycode::Escape),
+                ..
+            } => Capture::Cancel,
+            SdlEvent::KeyDown { repeat: true, .. } | SdlEvent::KeyDown { keycode: None, .. } => {
+                Capture::Swallowed
+            }
+            SdlEvent::KeyDown {
+                keycode: Some(key), ..
+            } if is_modifier_key(key) => {
+                self.modifier = Some(key);
+                Capture::Swallowed
+            }
+            SdlEvent::KeyDown {
+                keycode: Some(key),
+                keymod,
+                ..
+            } => Capture::Bound(InputBinding::key_with(key, held_modifiers(key, keymod))),
+            SdlEvent::KeyUp {
+                keycode: Some(key),
+                keymod,
+                ..
+            } if self.modifier == Some(key) => {
+                Capture::Bound(InputBinding::key_with(key, held_modifiers(key, keymod)))
+            }
+            SdlEvent::MouseButtonDown { mouse_btn, .. } => {
+                Capture::Bound(InputBinding::Mouse(mouse_btn))
+            }
+            SdlEvent::ControllerButtonDown { button, .. } => {
+                Capture::Bound(InputBinding::PadButton(button))
+            }
+            SdlEvent::ControllerAxisMotion { axis, value, .. }
+                if !(-STICK_DEADZONE..=STICK_DEADZONE).contains(&value) =>
+            {
+                Capture::Bound(InputBinding::axis(axis, value > 0))
+            }
+            _ => Capture::PassThrough,
+        }
+    }
+}
+
+/// What a host event means to a row waiting for an input.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Capture {
+    /// The input to bind.
+    Bound(InputBinding),
+    /// Escape, stop waiting.
+    Cancel,
+    /// An input that binds nothing yet (a key repeat, a modifier waiting for its key)
+    Swallowed,
+    /// Not an input press, handled as usual.
+    PassThrough,
+}
+
 /// Something the page asks for, run after the egui pass.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsAction {
@@ -79,6 +171,8 @@ pub struct SettingsPage {
     pub player: Player,
     /// A copy of the configuration, as edited.
     pub draft: RSnesConfig,
+    /// The row waiting for an input, if any.
+    pub listening: Option<Listening>,
     /// What the user asked for this frame.
     pub action: Option<SettingsAction>,
 }
@@ -89,22 +183,110 @@ impl SettingsPage {
             tab: SettingsTab::default(),
             player: Player::One,
             draft,
+            listening: None,
             action: None,
         }
     }
 
     pub fn select_tab(&mut self, tab: SettingsTab) {
         self.tab = tab;
+        self.listening = None;
     }
 
     pub fn select_player(&mut self, player: Player) {
         self.player = player;
+        self.listening = None;
+    }
+
+    /// Makes `target` wait for an input.
+    pub fn listen(&mut self, target: BindTarget, mode: BindMode) {
+        self.listening = Some(Listening::new(target, mode));
+    }
+
+    /// Binds `input` to the row waiting for one, which stops waiting.
+    pub fn bind(&mut self, input: InputBinding) {
+        let Some(listening) = self.listening.take() else {
+            return;
+        };
+        let inputs = listening.target.inputs_mut(&mut self.draft);
+        match listening.mode {
+            BindMode::Replace => *inputs = vec![input],
+            BindMode::Add if inputs.contains(&input) => {}
+            BindMode::Add => inputs.push(input),
+        }
+    }
+
+    /// Hands a host event to the row waiting for an input, if any. The
+    /// caller drops the event unless this returns [`Capture::PassThrough`].
+    pub fn handle_event(&mut self, event: &SdlEvent) -> Capture {
+        let Some(listening) = &mut self.listening else {
+            return Capture::PassThrough;
+        };
+        let capture = listening.capture(event);
+        match capture {
+            Capture::Bound(input) => self.bind(input),
+            Capture::Cancel => self.listening = None,
+            Capture::Swallowed | Capture::PassThrough => {}
+        }
+        capture
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sdl2::controller::{Axis as SdlAxis, Button as SdlButton};
+    use sdl2::keyboard::Mod as SdlMod;
+    use sdl2::mouse::MouseButton as SdlMouseButton;
+
+    use crate::config::input::Modifier;
+
+    const P1_A: BindTarget = BindTarget {
+        player: Player::One,
+        button: SnesButton::A,
+    };
+
+    fn page() -> SettingsPage {
+        SettingsPage::new(RSnesConfig::default())
+    }
+
+    fn key_down(key: SdlKeycode, keymod: SdlMod) -> SdlEvent {
+        SdlEvent::KeyDown {
+            timestamp: 0,
+            window_id: 0,
+            keycode: Some(key),
+            scancode: None,
+            keymod,
+            repeat: false,
+        }
+    }
+
+    fn key_up(key: SdlKeycode, keymod: SdlMod) -> SdlEvent {
+        SdlEvent::KeyUp {
+            timestamp: 0,
+            window_id: 0,
+            keycode: Some(key),
+            scancode: None,
+            keymod,
+            repeat: false,
+        }
+    }
+
+    fn axis(axis: SdlAxis, value: i16) -> SdlEvent {
+        SdlEvent::ControllerAxisMotion {
+            timestamp: 0,
+            which: 0,
+            axis,
+            value,
+        }
+    }
+
+    /// What `events` mean, one after the other, to a row waiting for an
+    /// input.
+    fn captures(events: &[SdlEvent]) -> Vec<Capture> {
+        let mut listening = Listening::new(P1_A, BindMode::Replace);
+        events.iter().map(|event| listening.capture(event)).collect()
+    }
 
     #[test]
     fn test_a_button_target_edits_the_inputs_of_its_player() {
@@ -119,5 +301,153 @@ mod tests {
 
         assert_eq!(config.input.player2.a, []);
         assert_ne!(config.input.player1.a, []);
+    }
+
+    #[test]
+    fn test_keys_mice_pads_and_sticks_are_captured() {
+        let mouse = SdlEvent::MouseButtonDown {
+            timestamp: 0,
+            window_id: 0,
+            which: 0,
+            mouse_btn: SdlMouseButton::Left,
+            clicks: 1,
+            x: 0,
+            y: 0,
+        };
+        let pad = SdlEvent::ControllerButtonDown {
+            timestamp: 0,
+            which: 0,
+            button: SdlButton::Y,
+        };
+        assert_eq!(
+            captures(&[
+                key_down(SdlKeycode::K, SdlMod::NOMOD),
+                mouse,
+                pad,
+                axis(SdlAxis::RightY, -20_000),
+                axis(SdlAxis::TriggerLeft, 30_000),
+            ]),
+            [
+                Capture::Bound(InputBinding::key(SdlKeycode::K)),
+                Capture::Bound(InputBinding::Mouse(SdlMouseButton::Left)),
+                Capture::Bound(InputBinding::PadButton(SdlButton::Y)),
+                Capture::Bound(InputBinding::axis(SdlAxis::RightY, false)),
+                Capture::Bound(InputBinding::axis(SdlAxis::TriggerLeft, true)),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_keys_are_captured_with_their_modifiers() {
+        assert_eq!(
+            captures(&[
+                key_down(SdlKeycode::LCtrl, SdlMod::LCTRLMOD),
+                key_down(SdlKeycode::LShift, SdlMod::LCTRLMOD | SdlMod::LSHIFTMOD),
+                key_down(SdlKeycode::K, SdlMod::LCTRLMOD | SdlMod::LSHIFTMOD),
+            ]),
+            [
+                Capture::Swallowed,
+                Capture::Swallowed,
+                Capture::Bound(InputBinding::key_with(
+                    SdlKeycode::K,
+                    Modifier::Ctrl | Modifier::Shift
+                )),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_modifier_key_released_alone_is_captured() {
+        assert_eq!(
+            captures(&[
+                key_down(SdlKeycode::RAlt, SdlMod::RALTMOD),
+                key_up(SdlKeycode::RAlt, SdlMod::NOMOD),
+            ]),
+            [
+                Capture::Swallowed,
+                Capture::Bound(InputBinding::key(SdlKeycode::RAlt)),
+            ]
+        );
+        // Released while Ctrl is still held.
+        assert_eq!(
+            captures(&[
+                key_down(SdlKeycode::LCtrl, SdlMod::LCTRLMOD),
+                key_down(SdlKeycode::LShift, SdlMod::LCTRLMOD | SdlMod::LSHIFTMOD),
+                key_up(SdlKeycode::LShift, SdlMod::LCTRLMOD),
+            ])[2],
+            Capture::Bound(InputBinding::key_with(SdlKeycode::LShift, Modifier::Ctrl))
+        );
+    }
+
+    #[test]
+    fn test_escape_cancels_and_releases_go_through() {
+        assert_eq!(
+            captures(&[
+                key_down(SdlKeycode::Escape, SdlMod::NOMOD),
+                key_up(SdlKeycode::D, SdlMod::NOMOD),
+                axis(SdlAxis::LeftX, 3_000),
+                SdlEvent::KeyDown {
+                    timestamp: 0,
+                    window_id: 0,
+                    keycode: Some(SdlKeycode::K),
+                    scancode: None,
+                    keymod: SdlMod::NOMOD,
+                    repeat: true,
+                },
+            ]),
+            [
+                Capture::Cancel,
+                Capture::PassThrough,
+                Capture::PassThrough,
+                Capture::Swallowed,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_captured_input_replaces_or_joins_the_row() {
+        let mut page = page();
+        let k = InputBinding::key(SdlKeycode::K);
+        let defaults = P1_A.inputs(&page.draft).len();
+
+        page.listen(P1_A, BindMode::Add);
+        assert_eq!(
+            page.handle_event(&key_down(SdlKeycode::K, SdlMod::NOMOD)),
+            Capture::Bound(k)
+        );
+        assert!(page.listening.is_none());
+        let inputs = P1_A.inputs(&page.draft);
+        assert_eq!(inputs.len(), defaults + 1);
+        assert_eq!(inputs.last(), Some(&k));
+
+        page.listen(P1_A, BindMode::Add);
+        page.bind(k);
+        assert_eq!(P1_A.inputs(&page.draft).len(), defaults + 1, "no duplicate");
+
+        page.listen(P1_A, BindMode::Replace);
+        page.bind(InputBinding::Mouse(SdlMouseButton::X1));
+        assert_eq!(
+            P1_A.inputs(&page.draft),
+            [InputBinding::Mouse(SdlMouseButton::X1)]
+        );
+    }
+
+    #[test]
+    fn test_nothing_is_captured_without_a_waiting_row() {
+        let mut page = page();
+        assert_eq!(
+            page.handle_event(&key_down(SdlKeycode::K, SdlMod::NOMOD)),
+            Capture::PassThrough
+        );
+        assert_eq!(page.draft, RSnesConfig::default());
+    }
+
+    #[test]
+    fn test_escape_leaves_the_row_as_it_was() {
+        let mut page = page();
+        page.listen(P1_A, BindMode::Replace);
+        page.handle_event(&key_down(SdlKeycode::Escape, SdlMod::NOMOD));
+        assert!(page.listening.is_none());
+        assert_eq!(page.draft, RSnesConfig::default());
     }
 }
