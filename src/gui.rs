@@ -33,7 +33,7 @@ use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
 use command::Command;
-use settings::{SettingsAction, SettingsPage};
+use settings::{Capture, SettingsAction, SettingsPage};
 use state::{GuiState, Notification, PickerContent, PickerEntry, SaveStatePicker};
 
 #[cfg(feature = "plugins")]
@@ -563,6 +563,14 @@ impl Gui {
                 win_event: SdlWindowEvent::Minimized,
                 ..
             } = event
+            {
+                continue;
+            }
+
+            // A settings row waiting for an input takes the next one, before
+            // egui, hotkeys and the game see it.
+            if let Some(settings) = &mut self.state.settings
+                && settings.handle_event(&event) != Capture::PassThrough
             {
                 continue;
             }

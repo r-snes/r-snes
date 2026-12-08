@@ -200,12 +200,19 @@ const MODIFIER_KEYS: [(Modifier, &[(SdlKeycode, SdlMod)]); 5] = [
 /// The modifiers held while `key` is pressed. A key never modifies itself:
 /// SDL counts a modifier key as held in its own press, so Left Ctrl alone
 /// would be "Ctrl+Left Ctrl".
-fn held_modifiers(key: SdlKeycode, keymod: SdlMod) -> EnumSet<Modifier> {
+pub fn held_modifiers(key: SdlKeycode, keymod: SdlMod) -> EnumSet<Modifier> {
     MODIFIER_KEYS
         .iter()
         .filter(|(_, keys)| keys.iter().any(|&(k, flag)| k != key && keymod.intersects(flag)))
         .map(|&(modifier, _)| modifier)
         .collect()
+}
+
+/// Whether `key` is one of the keys of a modifier, like Left Ctrl.
+pub fn is_modifier_key(key: SdlKeycode) -> bool {
+    MODIFIER_KEYS
+        .iter()
+        .any(|(_, keys)| keys.iter().any(|&(k, _)| k == key))
 }
 
 /// The inputs `event` presses or releases.
