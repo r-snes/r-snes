@@ -1,4 +1,4 @@
-//! The settings page's model: its tabs, and what the user asks for.
+use crate::config::RSnesConfig;
 
 /// A section of the settings page, picked in its top bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -34,14 +34,23 @@ pub enum SettingsAction {
 }
 
 /// The settings page, open over the game.
-#[derive(Default)]
 pub struct SettingsPage {
     pub tab: SettingsTab,
+    /// A copy of the configuration, as edited.
+    pub draft: RSnesConfig,
     /// What the user asked for this frame.
     pub action: Option<SettingsAction>,
 }
 
 impl SettingsPage {
+    pub fn new(draft: RSnesConfig) -> Self {
+        Self {
+            tab: SettingsTab::default(),
+            draft,
+            action: None,
+        }
+    }
+
     pub fn select_tab(&mut self, tab: SettingsTab) {
         self.tab = tab;
     }
