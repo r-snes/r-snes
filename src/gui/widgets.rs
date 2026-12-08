@@ -7,6 +7,7 @@ use bus::cartridge::header::RomHeader;
 use egui_sdl2::egui::{self, RichText};
 use ppu::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
+use crate::gui::show_os_string::show_os_string;
 use crate::gui::widgets::config::{ConfigUi, ConfigUiAction};
 use crate::save_state::slots::MAX_NAME_LENGTH;
 use crate::{config::ConfigLoadError, rsnes::RomInfo};
@@ -808,7 +809,10 @@ pub fn config_error_box(
                             action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
                         }
                         ConfigLoadError::IoError(io_err, path) if matches!(io_err.kind(), NotFound) => {
-                            ui.label(format!("It seems like you have no config file at {path:?}"));
+                            ui.horizontal(|ui| {
+                                ui.label("It seems like you have no config file at ");
+                                show_os_string(ui, path.as_os_str());
+                            });
                             ui.label("Using the default config for now, please create an empty file at that path to silence this error");
                             ui.horizontal(|ui| {
                                 action_button(ui, "Retry loading config", ConfigUiAction::Reload);
@@ -825,7 +829,11 @@ pub fn config_error_box(
                             });
                         }
                         ConfigLoadError::TomlError(toml_err, path) => {
-                            ui.label(format!("Your config file at {path:?} isn't a valid R-SNES configuration file, see the error below:"));
+                            ui.horizontal(|ui| {
+                                ui.label("Your config file at ");
+                                show_os_string(ui, path.as_os_str());
+                                ui.label("isn't a valid R-SNES configuration file, see the error below:");
+                            });
                             ui.code(toml_err.to_string());
                             ui.horizontal(|ui| {
                                 action_button(ui, "Retry loading config", ConfigUiAction::Reload);
