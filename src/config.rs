@@ -35,7 +35,7 @@ impl LoadedConfig {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct RSnesConfig {
@@ -47,7 +47,7 @@ pub struct RSnesConfig {
     pub hotkeys: input::HotkeysConfig,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct GeneralConfig {
