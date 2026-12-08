@@ -3,6 +3,7 @@ use enumset::EnumSet;
 
 use crate::config::GuiContext;
 use crate::config::input::{InputBinding, Player, PlayerInput};
+use crate::gui::command::Command;
 use crate::gui::settings::{
     BindMode, BindTarget, SettingsAction, SettingsPage, SettingsTab, button_label,
 };
@@ -15,9 +16,15 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage) {
             bottom: ui.spacing().window_margin.top,
             ..egui::Margin::ZERO
         };
-        egui::Panel::top("settings_tabs")
+        let tabs = egui::Panel::top("settings_tabs")
             .frame(egui::Frame::new().inner_margin(under_tabs))
-            .show(ui, |ui| tab_bar(ui, page));
+            .show_separator_line(false)
+            .show(ui, |ui| tab_bar(ui, page))
+            .response;
+        // Thicker and darker than the lines between rows, to set the tabs
+        // apart from the content.
+        let stroke = egui::Stroke::new(2.0, ui.visuals().weak_text_color());
+        ui.painter().hline(tabs.rect.x_range(), tabs.rect.bottom(), stroke);
         egui::CentralPanel::no_frame().show(ui, |ui| {
             egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
                 // Measured before anything can widen the content.
@@ -25,7 +32,7 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage) {
                 match page.tab {
                     SettingsTab::General => general_tab(ui, page),
                     SettingsTab::Input => input_tab(ui, page, row_width),
-                    SettingsTab::Hotkeys => {}
+                    SettingsTab::Hotkeys => hotkeys_tab(ui, page, row_width),
                 }
             });
         });
@@ -112,15 +119,10 @@ fn input_tab(ui: &mut egui::Ui, page: &mut SettingsPage, row_width: f32) {
     ui.add_space(12.0);
     player_picker(ui, page, row_width);
     ui.add_space(12.0);
-    // The name column fits the longest name, with a gap before the inputs.
-    let name_width = PlayerInput::BUTTONS
-        .into_iter()
-        .map(|button| text_width(ui, button_label(button)))
-        .fold(0.0, f32::max)
-        + 12.0;
+    let name_width = name_column_width(ui, PlayerInput::BUTTONS.map(button_label));
     for button in PlayerInput::BUTTONS {
         row_separator(ui, row_width);
-        let target = BindTarget {
+        let target = BindTarget::Button {
             player: page.player,
             button,
         };
@@ -133,6 +135,31 @@ fn input_tab(ui: &mut egui::Ui, page: &mut SettingsPage, row_width: f32) {
             row_width,
         );
     }
+}
+
+/// The hotkeys tab: one row per command, `row_width` wide.
+fn hotkeys_tab(ui: &mut egui::Ui, page: &mut SettingsPage, row_width: f32) {
+    ui.add_space(3.5);
+    let name_width = name_column_width(ui, Command::ALL.iter().map(|cmd| cmd.description()));
+    for (index, &cmd) in Command::ALL.iter().enumerate() {
+        if index > 0 {
+            row_separator(ui, row_width);
+        }
+        binding_row(
+            ui,
+            page,
+            BindTarget::Hotkey(cmd),
+            cmd.description(),
+            name_width,
+            row_width,
+        );
+    }
+}
+
+/// The width of the name column of binding rows: the longest of `names`,
+/// with a gap before the inputs.
+fn name_column_width<'a>(ui: &egui::Ui, names: impl IntoIterator<Item = &'a str>) -> f32 {
+    names.into_iter().map(|name| text_width(ui, name)).fold(0.0, f32::max) + 12.0
 }
 
 /// The players to pick from, centered in `row_width`: outlined buttons,
@@ -177,7 +204,7 @@ enum RowClick {
     Clear,
 }
 
-/// One row of the input tab, `row_width` wide: what is bound (`name`, in a
+/// One row of the input or hotkeys tab, `row_width` wide: what is bound (`name`, in a
 /// column `name_width` wide at most), then its inputs, wrapping onto more
 /// lines if needed, then buttons to add an input or clear them. Clicking the
 /// row makes it wait for an input to replace them.
@@ -482,7 +509,7 @@ mod tests {
         harness.get_by_label("Not bound");
     }
 
-    const P1_UP: BindTarget = BindTarget {
+    const P1_UP: BindTarget = BindTarget::Button {
         player: Player::One,
         button: crate::gui::SnesButton::Up,
     };
@@ -495,7 +522,13 @@ mod tests {
         harness.run();
 
         let listening = harness.state().listening.clone().expect("waiting");
-        assert_eq!(listening.target.button, crate::gui::SnesButton::Select);
+        assert_eq!(
+            listening.target,
+            BindTarget::Button {
+                player: Player::One,
+                button: crate::gui::SnesButton::Select
+            }
+        );
         assert_eq!(listening.mode, BindMode::Replace);
         harness.get_by_label_contains("Press the new input");
     }
@@ -523,5 +556,31 @@ mod tests {
         harness.run();
 
         assert!(harness.state().listening.is_none());
+    }
+
+    #[test]
+    fn test_the_hotkeys_tab_shows_the_inputs_of_every_command() {
+        let mut harness = harness();
+        harness.get_by_label("Hotkeys").click();
+        harness.run();
+
+        harness.get_by_label("Open ROM");
+        harness.get_by_label("Ctrl+L");
+        harness.get_by_label("Settings");
+        harness.get_by_label("Ctrl+,");
+    }
+
+    #[test]
+    fn test_a_hotkey_row_waits_for_an_input_to_replace_its_inputs() {
+        let mut harness = harness();
+        harness.state_mut().select_tab(SettingsTab::Hotkeys);
+        harness.run();
+
+        harness.get_by_label("Open ROM").click();
+        harness.run();
+
+        let listening = harness.state().listening.clone().expect("waiting");
+        assert_eq!(listening.target, BindTarget::Hotkey(Command::OpenRom));
+        assert_eq!(listening.mode, BindMode::Replace);
     }
 }

@@ -607,6 +607,28 @@ impl HotkeysConfig {
         }
     }
 
+    pub fn inputs_mut(&mut self, cmd: Command) -> &mut Vec<InputBinding> {
+        match cmd {
+            Command::OpenRom => &mut self.open_rom,
+            Command::CloseRom => &mut self.close_rom,
+            Command::Quit => &mut self.quit,
+            Command::Reset => &mut self.reset,
+            Command::TogglePause => &mut self.pause,
+            Command::ToggleRomInfo => &mut self.rom_info,
+            Command::QuickSaveState => &mut self.save_state,
+            Command::LoadLatestState => &mut self.load_latest_state,
+            Command::UndoLoadState => &mut self.undo_load_state,
+            Command::ChooseSaveState => &mut self.save_state_window,
+            Command::ReloadConfig => &mut self.reload_config,
+            Command::ToggleConfigErrors => &mut self.config_info,
+            Command::ToggleSettings => &mut self.settings,
+            #[cfg(feature = "plugins")]
+            Command::LoadPlugin => &mut self.load_plugin,
+            #[cfg(feature = "plugins")]
+            Command::RunPluginDefault => &mut self.run_plugin,
+        }
+    }
+
     /// The commands that `input` runs.
     pub fn commands_of(&self, input: InputBinding) -> Vec<Command> {
         Command::ALL

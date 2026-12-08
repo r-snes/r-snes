@@ -67,6 +67,29 @@ impl Command {
         Command::RunPluginDefault,
     ];
 
+    /// Its name in the hotkeys tab of the settings page.
+    pub fn description(self) -> &'static str {
+        match self {
+            Command::OpenRom => "Open ROM",
+            Command::CloseRom => "Close ROM / close windows",
+            Command::Quit => "Quit",
+            Command::Reset => "Reset",
+            Command::TogglePause => "Pause / resume",
+            Command::ToggleRomInfo => "ROM information",
+            Command::QuickSaveState => "Save state",
+            Command::LoadLatestState => "Load latest state",
+            Command::UndoLoadState => "Undo load",
+            Command::ChooseSaveState => "Save state window",
+            Command::ReloadConfig => "Reload configuration file",
+            Command::ToggleConfigErrors => "Config info window",
+            Command::ToggleSettings => "Settings",
+            #[cfg(feature = "plugins")]
+            Command::LoadPlugin => "Load plugin",
+            #[cfg(feature = "plugins")]
+            Command::RunPluginDefault => "Run plugin action",
+        }
+    }
+
     /// Whether the command makes sense in the current state. The menu greys
     /// out disabled entries; the same check filters hotkeys.
     pub fn is_enabled(self, data: &GuiFrameData) -> bool {
