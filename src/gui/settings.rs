@@ -3,6 +3,7 @@ use sdl2::event::Event as SdlEvent;
 use sdl2::keyboard::Keycode as SdlKeycode;
 
 use super::SnesButton;
+use super::command::Command;
 use super::input::{STICK_DEADZONE, held_modifiers, is_modifier_key};
 use crate::config::RSnesConfig;
 use crate::config::input::{InputBinding, Player};
@@ -51,22 +52,32 @@ pub fn button_label(button: SnesButton) -> &'static str {
     }
 }
 
-/// What a row of the page binds inputs to: a button of a player's SNES
-/// controller.
+/// What a row of the page binds inputs to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct BindTarget {
-    pub player: Player,
-    pub button: SnesButton,
+pub enum BindTarget {
+    /// A button of a player's SNES controller.
+    Button {
+        player: Player,
+        button: SnesButton,
+    },
+    Hotkey(Command),
 }
 
 impl BindTarget {
     /// The inputs bound to it in `config`.
     pub fn inputs(self, config: &RSnesConfig) -> &[InputBinding] {
-        config.input.player(self.player).inputs(self.button)
+        match self {
+            BindTarget::Button { player, button } => config.input.player(player).inputs(button),
+            BindTarget::Hotkey(cmd) => config.hotkeys.inputs(cmd),
+        }
     }
 
+    #[rustfmt::skip]
     pub fn inputs_mut(self, config: &mut RSnesConfig) -> &mut Vec<InputBinding> {
-        config.input.player_mut(self.player).inputs_mut(self.button)
+        match self {
+            BindTarget::Button { player, button } => config.input.player_mut(player).inputs_mut(button),
+            BindTarget::Hotkey(cmd) => config.hotkeys.inputs_mut(cmd),
+        }
     }
 }
 
@@ -241,7 +252,7 @@ mod tests {
 
     use crate::config::input::Modifier;
 
-    const P1_A: BindTarget = BindTarget {
+    const P1_A: BindTarget = BindTarget::Button {
         player: Player::One,
         button: SnesButton::A,
     };
@@ -291,7 +302,7 @@ mod tests {
     #[test]
     fn test_a_button_target_edits_the_inputs_of_its_player() {
         let mut config = RSnesConfig::default();
-        let p2_a = BindTarget {
+        let p2_a = BindTarget::Button {
             player: Player::Two,
             button: SnesButton::A,
         };
@@ -301,6 +312,18 @@ mod tests {
 
         assert_eq!(config.input.player2.a, []);
         assert_ne!(config.input.player1.a, []);
+    }
+
+    #[test]
+    fn test_a_hotkey_target_edits_the_inputs_of_its_command() {
+        let mut config = RSnesConfig::default();
+        let pause = BindTarget::Hotkey(Command::TogglePause);
+        assert_eq!(pause.inputs(&config), config.hotkeys.pause);
+
+        pause.inputs_mut(&mut config).clear();
+
+        assert_eq!(config.hotkeys.pause, []);
+        assert_ne!(config.hotkeys.reset, []);
     }
 
     #[test]
