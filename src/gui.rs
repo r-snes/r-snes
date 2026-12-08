@@ -17,7 +17,7 @@ use egui_sdl2::{egui, sdl2};
 use sdl2::audio::{AudioQueue as SdlAudioQueue, AudioSpecDesired as SdlAudioSpecDesired};
 use sdl2::controller::GameController as SdlGameController;
 use sdl2::event::{Event as SdlEvent, WindowEvent as SdlWindowEvent};
-use sdl2::keyboard::Keycode as SdlKeycode;
+use sdl2::keyboard::{Keycode as SdlKeycode, Scancode as SdlScancode};
 use sdl2::pixels::Color as SdlColor;
 use sdl2::rect::Rect as SdlRect;
 use sdl2::render::{Canvas as SdlCanvas, Texture as SdlTexture};
@@ -42,7 +42,7 @@ use plugins::plugin::Plugin;
 use state::PendingPlugin;
 
 pub struct Gui {
-    _sdl_ctx: sdl2::Sdl,
+    sdl_ctx: sdl2::Sdl,
     /// The window's canvas. The game and egui are both drawn on it.
     canvas: SdlCanvas<SdlWindow>,
     egui_canvas: EguiCanvas,
@@ -299,7 +299,7 @@ impl Gui {
         println!("Controller: {joysticks} joystick(s) found");
 
         let mut gui = Gui {
-            _sdl_ctx: sdl_ctx,
+            sdl_ctx,
             canvas,
             egui_canvas,
             event_pump,
@@ -549,6 +549,24 @@ impl Gui {
         true
     }
 
+    /// Brings egui-sdl2's held modifiers up to date before a wheel event.
+    ///
+    /// egui-sdl2 only reads the modifiers on keys egui knows, which leaves
+    /// out Ctrl, Shift and Alt themselves. After Ctrl+, its copy stays at
+    /// "Ctrl held", and the wheel zooms instead of scrolling. The release
+    /// of a key nothing uses carries SDL's real modifiers to it.
+    fn sync_egui_modifiers(&mut self) {
+        let release = SdlEvent::KeyUp {
+            timestamp: 0,
+            window_id: self.canvas.window().id(),
+            keycode: Some(SdlKeycode::Insert),
+            scancode: Some(SdlScancode::Insert),
+            keymod: self.sdl_ctx.keyboard().mod_state(),
+            repeat: false,
+        };
+        let _ = self.egui_canvas.on_event(&self.canvas, &release);
+    }
+
     /// Polls SDL, feeds everything to egui, then routes what egui didn't
     /// consume: first to GUI actions (handled here), then to emulator events
     /// (returned to the caller).
@@ -587,6 +605,9 @@ impl Gui {
                 continue;
             }
 
+            if let SdlEvent::MouseWheel { .. } = event {
+                self.sync_egui_modifiers();
+            }
             if self.egui_canvas.on_event(&self.canvas, &event).consumed {
                 continue;
             }
