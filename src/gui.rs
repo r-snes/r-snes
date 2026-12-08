@@ -1,5 +1,6 @@
 pub mod command;
 pub mod input;
+pub mod settings;
 pub mod state;
 #[cfg(test)]
 mod test_utils;
@@ -32,6 +33,7 @@ use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
 use command::Command;
+use settings::{SettingsAction, SettingsPage};
 use state::{GuiState, Notification, PickerContent, PickerEntry, SaveStatePicker};
 
 #[cfg(feature = "plugins")]
@@ -345,6 +347,12 @@ impl Gui {
         self.controllers.push(controller);
     }
 
+    fn run_settings_action(&mut self, action: SettingsAction) {
+        match action {
+            SettingsAction::Close => self.state.settings = None,
+        }
+    }
+
     pub fn config(&self) -> &RSnesConfig {
         &self.state.config
     }
@@ -478,6 +486,8 @@ impl Gui {
             Command::ChooseSaveState => out.push(RSnesEvent::ChooseSaveState),
             Command::UndoLoadState => out.push(RSnesEvent::UndoLoadState),
             Command::ReloadConfig => self.state.reload_config(),
+            Command::ToggleSettings if self.state.settings.is_some() => self.state.settings = None,
+            Command::ToggleSettings => self.state.settings = Some(SettingsPage::default()),
             Command::ToggleConfigErrors => {
                 self.state.config_ui = match self.state.config_ui {
                     None => Some(Default::default()),
@@ -684,6 +694,9 @@ impl Gui {
         let mut menu_bar_bottom = 0.0;
         self.egui_canvas.run_ui(|ui| {
             menu_bar_bottom = widgets::menu_bar(ui, &self.state, &data, &mut commands);
+            if let Some(settings) = &mut self.state.settings {
+                widgets::settings::settings_page(ui, settings);
+            }
             // Windows may cover the game, but not the menu bar.
             let mut area = ui.ctx().content_rect();
             area.min.y = area.min.y.max(menu_bar_bottom);
@@ -703,6 +716,11 @@ impl Gui {
             && let Some(action) = config_info.action.take()
         {
             self.run_config_ui_action(action);
+        }
+        if let Some(settings) = &mut self.state.settings
+            && let Some(action) = settings.action.take()
+        {
+            self.run_settings_action(action);
         }
 
         let ctx = &self.egui_canvas.ctx;

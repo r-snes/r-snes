@@ -1,4 +1,5 @@
 pub mod config;
+pub mod settings;
 
 use std::time::SystemTime;
 use std::{error::Error, io::ErrorKind::NotFound};
@@ -111,6 +112,13 @@ pub fn menu_bar(
                         Command::ToggleConfigErrors,
                         &format!("{verb} config {info}"),
                         false,
+                    );
+                    ui.separator();
+                    item(
+                        ui,
+                        Command::ToggleSettings,
+                        "Settings...",
+                        state.settings.is_some(),
                     );
                 });
 

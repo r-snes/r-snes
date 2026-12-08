@@ -34,6 +34,8 @@ pub enum Command {
     ReloadConfig,
     /// Show or hide the config error window.
     ToggleConfigErrors,
+    /// Open the settings page, or close it if it is open.
+    ToggleSettings,
     /// Pick a Lua plugin with a file dialog. Only possible with no game running,
     /// since the plugin is injected when the next ROM starts.
     #[cfg(feature = "plugins")]
@@ -58,6 +60,7 @@ impl Command {
         Command::ChooseSaveState,
         Command::ToggleConfigErrors,
         Command::ReloadConfig,
+        Command::ToggleSettings,
         #[cfg(feature = "plugins")]
         Command::LoadPlugin,
         #[cfg(feature = "plugins")]
@@ -83,7 +86,7 @@ impl Command {
             // so that they can see the "Config file OK" message
             ToggleConfigErrors => true,
 
-            Command::ReloadConfig => true,
+            Command::ReloadConfig | Command::ToggleSettings => true,
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => !rom_loaded,
             #[cfg(feature = "plugins")]
