@@ -8,6 +8,7 @@ use plugins::plugin::Plugin;
 
 use super::SlotAction;
 use crate::config::LoadedConfig;
+use crate::gui::settings::SettingsPage;
 use crate::gui::widgets::config::ConfigUi;
 
 /// What a slot of the picker holds.
@@ -202,6 +203,9 @@ pub struct GuiState {
     /// released, since the inputs holding them may have been bound to something else.
     pub release_buttons: bool,
     pub config_ui: Option<super::widgets::config::ConfigUi>,
+
+    /// The settings page
+    pub settings: Option<SettingsPage>,
 }
 
 impl GuiState {
@@ -218,6 +222,7 @@ impl GuiState {
         self.save_state_picker = None;
         self.notification = None;
         self.config_ui = None;
+        self.settings = None;
         #[cfg(feature = "plugins")]
         {
             self.pending_plugin = None;
@@ -263,6 +268,7 @@ impl GuiState {
             self.save_state_picker.is_some(),
             self.warning_popup.is_some(),
             self.config_ui.is_some(),
+            self.settings.is_some(),
             #[cfg(feature = "plugins")]
             self.pending_plugin.is_some(),
         ]
@@ -281,6 +287,17 @@ mod tests {
 
     fn picker() -> SaveStatePicker {
         test_picker(&egui::Context::default())
+    }
+
+    #[test]
+    fn test_the_settings_page_counts_as_open_and_closes_with_the_rest() {
+        let mut state = GuiState {
+            settings: Some(SettingsPage::default()),
+            ..Default::default()
+        };
+        assert!(state.any_open());
+        assert!(state.close_all());
+        assert!(state.settings.is_none());
     }
 
     #[test]
