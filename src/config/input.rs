@@ -92,8 +92,9 @@ impl InputBinding {
         Self::PadAxis { axis, positive }
     }
 
-    /// The text shown next to menu entries: the configuration syntax, with
-    /// Escape shortened to "Esc" and GUI named after the key of the OS.
+    /// The text shown on screen. Keys are written like in the configuration,
+    /// with Escape shortened to "Esc" and GUI named after the key of the OS.
+    /// Controller inputs are named after an Xbox controller.
     pub fn label(self) -> String {
         match self {
             Self::Key { key, mods } => {
@@ -106,8 +107,68 @@ impl InputBinding {
                 };
                 mods + &key
             }
-            other => other.to_string(),
+            Self::Mouse(button) => format!("Mouse {}", mouse_label(button)),
+            Self::PadButton(button) => format!("Pad {}", pad_button_label(button)),
+            Self::PadAxis { axis, positive } => format!("Pad {}", pad_axis_label(axis, positive)),
         }
+    }
+}
+
+/// The name of a mouse button on screen.
+fn mouse_label(button: SdlMouseButton) -> &'static str {
+    match button {
+        SdlMouseButton::Left => "Left",
+        SdlMouseButton::Middle => "Middle",
+        SdlMouseButton::Right => "Right",
+        SdlMouseButton::X1 => "Back",
+        SdlMouseButton::X2 => "Forward",
+        SdlMouseButton::Unknown => "?",
+    }
+}
+
+/// The name of a controller button on screen.
+fn pad_button_label(button: SdlButton) -> &'static str {
+    match button {
+        SdlButton::A => "A",
+        SdlButton::B => "B",
+        SdlButton::X => "X",
+        SdlButton::Y => "Y",
+        SdlButton::Back => "Back",
+        SdlButton::Guide => "Guide",
+        SdlButton::Start => "Start",
+        SdlButton::LeftStick => "L3",
+        SdlButton::RightStick => "R3",
+        SdlButton::LeftShoulder => "LB",
+        SdlButton::RightShoulder => "RB",
+        SdlButton::DPadUp => "D-pad Up",
+        SdlButton::DPadDown => "D-pad Down",
+        SdlButton::DPadLeft => "D-pad Left",
+        SdlButton::DPadRight => "D-pad Right",
+        SdlButton::Misc1 => "Misc",
+        SdlButton::Paddle1 => "Paddle 1",
+        SdlButton::Paddle2 => "Paddle 2",
+        SdlButton::Paddle3 => "Paddle 3",
+        SdlButton::Paddle4 => "Paddle 4",
+        SdlButton::Touchpad => "Touchpad",
+    }
+}
+
+/// The name of a stick or trigger pushed one way on screen.
+fn pad_axis_label(axis: SdlAxis, positive: bool) -> &'static str {
+    match (axis, positive) {
+        (SdlAxis::LeftX, false) => "L-stick Left",
+        (SdlAxis::LeftX, true) => "L-stick Right",
+        (SdlAxis::LeftY, false) => "L-stick Up",
+        (SdlAxis::LeftY, true) => "L-stick Down",
+        (SdlAxis::RightX, false) => "R-stick Left",
+        (SdlAxis::RightX, true) => "R-stick Right",
+        (SdlAxis::RightY, false) => "R-stick Up",
+        (SdlAxis::RightY, true) => "R-stick Down",
+        (SdlAxis::TriggerLeft, true) => "LT",
+        (SdlAxis::TriggerRight, true) => "RT",
+        // Triggers only go from 0 to 32767, but the file can still say it.
+        (SdlAxis::TriggerLeft, false) => "LT (negative)",
+        (SdlAxis::TriggerRight, false) => "RT (negative)",
     }
 }
 
@@ -308,6 +369,13 @@ impl InputConfig {
             Player::Two => &self.player2,
         }
     }
+
+    pub fn player_mut(&mut self, player: Player) -> &mut PlayerInput {
+        match player {
+            Player::One => &mut self.player1,
+            Player::Two => &mut self.player2,
+        }
+    }
 }
 
 impl Default for InputConfig {
@@ -330,6 +398,11 @@ impl Player {
     /// Its controller port: 0 for player 1, 1 for player 2.
     pub fn port(self) -> usize {
         self as usize
+    }
+
+    /// Its name on screen: "Player 1" or "Player 2".
+    pub fn label(self) -> String {
+        format!("Player {}", self.port() + 1)
     }
 }
 
@@ -876,7 +949,15 @@ turbo = []
         assert_eq!(parse("Escape").label(), "Esc");
         assert_eq!(parse("Ctrl+Escape").label(), "Ctrl+Esc");
         assert_eq!(parse("Ctrl+L").label(), "Ctrl+L");
-        assert_eq!(parse("Pad:start").label(), "Pad:start");
+    }
+
+    #[test]
+    fn test_controller_inputs_are_labelled_like_an_xbox_controller() {
+        assert_eq!(parse("Pad:a").label(), "Pad A");
+        assert_eq!(parse("Pad:leftshoulder").label(), "Pad LB");
+        assert_eq!(parse("Pad:leftx-").label(), "Pad L-stick Left");
+        assert_eq!(parse("Pad:righttrigger+").label(), "Pad RT");
+        assert_eq!(parse("Mouse:X1").label(), "Mouse Back");
     }
 
     #[test]
@@ -889,7 +970,7 @@ turbo = []
         hotkeys.pause = vec![parse("Pad:start"), parse("P")];
         assert_eq!(
             hotkeys.label(Command::TogglePause).as_deref(),
-            Some("Pad:start")
+            Some("Pad Start")
         );
         hotkeys.pause = vec![];
         assert_eq!(hotkeys.label(Command::TogglePause), None);
