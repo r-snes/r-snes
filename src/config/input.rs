@@ -288,7 +288,7 @@ impl<'de> Deserialize<'de> for InputBinding {
 }
 
 /// The `[input]` section: the inputs of the SNES controllers.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct InputConfig {
@@ -358,6 +358,7 @@ fn read_player<'de, D: Deserializer<'de>>(
 
 /// The inputs of each button of a SNES controller. Any of a button's inputs
 /// presses it.
+#[derive(Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 pub struct PlayerInput {
     pub up: Vec<InputBinding>,
@@ -488,7 +489,7 @@ impl Default for PlayerInput {
 
 /// The `[hotkeys]` section: the inputs of the menu commands. They take
 /// priority over the SNES controller.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct HotkeysConfig {

@@ -487,7 +487,9 @@ impl Gui {
             Command::UndoLoadState => out.push(RSnesEvent::UndoLoadState),
             Command::ReloadConfig => self.state.reload_config(),
             Command::ToggleSettings if self.state.settings.is_some() => self.state.settings = None,
-            Command::ToggleSettings => self.state.settings = Some(SettingsPage::default()),
+            Command::ToggleSettings => {
+                self.state.settings = Some(SettingsPage::new(self.state.config.clone()));
+            }
             Command::ToggleConfigErrors => {
                 self.state.config_ui = match self.state.config_ui {
                     None => Some(Default::default()),

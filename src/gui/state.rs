@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn test_the_settings_page_counts_as_open_and_closes_with_the_rest() {
         let mut state = GuiState {
-            settings: Some(SettingsPage::default()),
+            settings: Some(SettingsPage::new(RSnesConfig::default())),
             ..Default::default()
         };
         assert!(state.any_open());

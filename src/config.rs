@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct RSnesConfig {
@@ -24,7 +24,7 @@ pub struct RSnesConfig {
     // pub config: ConfigConfig,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct GeneralConfig {
@@ -37,7 +37,7 @@ pub struct GeneralConfig {
 // #[serde(deny_unknown_fields, default)]
 // pub struct ConfigConfig {}
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct PauseWhen(pub EnumSet<GuiContext>);
