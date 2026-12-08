@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
+use std::sync::{Mutex, PoisonError};
 
 use egui_sdl2::sdl2;
 use enumset::{EnumSet, EnumSetType};
@@ -101,7 +102,7 @@ impl InputBinding {
                     SdlKeycode::Escape => "Esc".to_owned(),
                     SdlKeycode::LGui => format!("Left {GUI_LABEL}"),
                     SdlKeycode::RGui => format!("Right {GUI_LABEL}"),
-                    key => key.name(),
+                    key => key_name(key),
                 };
                 mods + &key
             }
@@ -152,6 +153,16 @@ const GUI_LABEL: &str = "Cmd";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const GUI_LABEL: &str = "Super";
 
+/// The SDL name of `key`.
+///
+/// SDL writes the names of character keys in one buffer shared by
+/// every thread, so only one thread at a time may ask for a name.
+fn key_name(key: SdlKeycode) -> String {
+    static SDL_NAME_BUFFER: Mutex<()> = Mutex::new(());
+    let _guard = SDL_NAME_BUFFER.lock().unwrap_or_else(PoisonError::into_inner);
+    key.name()
+}
+
 const MOUSE_PREFIX: &str = "Mouse:";
 const PAD_PREFIX: &str = "Pad:";
 
@@ -177,7 +188,7 @@ impl fmt::Display for InputBinding {
                 for modifier in mods {
                     write!(f, "{}+", modifier.name())?;
                 }
-                write!(f, "{}", key.name())
+                write!(f, "{}", key_name(key))
             }
             Self::Mouse(button) => {
                 let name = MOUSE_BUTTONS
@@ -665,6 +676,26 @@ mod tests {
         for &input in defaults.chain(&others) {
             assert_eq!(parse(&input.to_string()), input, "{input}");
         }
+    }
+
+    #[test]
+    fn test_key_names_can_be_written_from_several_threads() {
+        let letters = [
+            (SdlKeycode::A, "A"),
+            (SdlKeycode::B, "B"),
+            (SdlKeycode::C, "C"),
+            (SdlKeycode::D, "D"),
+        ];
+        std::thread::scope(|scope| {
+            for (key, name) in letters {
+                scope.spawn(move || {
+                    for _ in 0..2_000 {
+                        assert_eq!(InputBinding::key(key).to_string(), name);
+                        assert_eq!(InputBinding::key(key).label(), name);
+                    }
+                });
+            }
+        });
     }
 
     #[test]
