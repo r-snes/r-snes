@@ -3,6 +3,7 @@ pub mod state;
 #[cfg(test)]
 mod test_utils;
 pub mod widgets;
+pub mod show_os_string;
 
 use std::error::Error;
 #[cfg(not(tarpaulin_include))]
