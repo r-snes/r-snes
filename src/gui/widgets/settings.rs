@@ -1,8 +1,12 @@
-use egui_sdl2::egui;
+use egui_sdl2::egui::{self, RichText};
 use enumset::EnumSet;
 
 use crate::config::GuiContext;
-use crate::gui::settings::{SettingsAction, SettingsPage, SettingsTab};
+use crate::config::input::{InputBinding, Player, PlayerInput};
+use crate::gui::settings::{BindTarget, SettingsAction, SettingsPage, SettingsTab, button_label};
+
+/// Width of the first column of the input tab's rows which are SNES buttons.
+const BUTTON_NAME_WIDTH: f32 = 85.0;
 
 /// The settings page, filling what `ui` has left (everything under the menu
 /// bar), with its tabs along the top.
@@ -16,12 +20,15 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage) {
             .frame(egui::Frame::new().inner_margin(under_tabs))
             .show(ui, |ui| tab_bar(ui, page));
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink(false)
-                .show(ui, |ui| match page.tab {
+            egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                // Measured before anything can widen the content.
+                let row_width = ui.available_width();
+                match page.tab {
                     SettingsTab::General => general_tab(ui, page),
-                    SettingsTab::Input | SettingsTab::Hotkeys => {}
-                });
+                    SettingsTab::Input => input_tab(ui, page, row_width),
+                    SettingsTab::Hotkeys => {}
+                }
+            });
         });
     });
 }
@@ -100,6 +107,200 @@ fn general_tab(ui: &mut egui::Ui, page: &mut SettingsPage) {
         });
 }
 
+/// The input tab: a player picker, then one row per SNES button of that
+/// player, `row_width` wide.
+fn input_tab(ui: &mut egui::Ui, page: &mut SettingsPage, row_width: f32) {
+    ui.add_space(12.0);
+    player_picker(ui, page, row_width);
+    ui.add_space(12.0);
+    for button in PlayerInput::BUTTONS {
+        row_separator(ui, row_width);
+        let target = BindTarget {
+            player: page.player,
+            button,
+        };
+        binding_row(
+            ui,
+            page,
+            target,
+            button_label(button),
+            BUTTON_NAME_WIDTH,
+            row_width,
+        );
+    }
+}
+
+/// The players to pick from, centered in `row_width`: outlined buttons,
+/// the shown one filled, unlike the tabs above them so they stand out.
+fn player_picker(ui: &mut egui::Ui, page: &mut SettingsPage, row_width: f32) {
+    const MIN_SIZE: egui::Vec2 = egui::vec2(80.0, 24.0);
+    const SPACING: f32 = 16.0;
+    let players = EnumSet::<Player>::all();
+    let width: f32 = players
+        .iter()
+        .map(|player| button_width(ui, &player.label()).max(MIN_SIZE.x) + SPACING)
+        .sum::<f32>()
+        - SPACING;
+
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACING;
+        ui.add_space(((row_width - width) / 2.0).max(0.0));
+        for player in players {
+            let button = egui::Button::new(player.label())
+                .selected(page.player == player)
+                .min_size(MIN_SIZE);
+            if ui.add(button).clicked() {
+                page.select_player(player);
+            }
+        }
+    });
+}
+
+/// A thin line between two binding rows, `row_width` wide.
+fn row_separator(ui: &mut egui::Ui, row_width: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(row_width, 1.0), egui::Sense::hover());
+    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+    ui.painter().hline(rect.x_range(), rect.center().y, stroke);
+}
+
+/// What was clicked in a binding row.
+enum RowClick {
+    /// The × of an input.
+    Remove(usize),
+    Clear,
+}
+
+/// One row of the input tab, `row_width` wide: what is bound (`name`, in a
+/// column `name_width` wide at most), then its inputs, wrapping onto more
+/// lines if needed, then a button to clear them.
+fn binding_row(
+    ui: &mut egui::Ui,
+    page: &mut SettingsPage,
+    target: BindTarget,
+    name: &str,
+    name_width: f32,
+    row_width: f32,
+) {
+    const MARGIN: i8 = 6;
+    let mut click = None;
+
+    ui.push_id(("binding_row", name), |ui| {
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(MARGIN, 3))
+            .show(ui, |ui| {
+                let width = row_width - 2.0 * f32::from(MARGIN);
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    let height = ui.spacing().interact_size.y;
+                    let spacing = ui.spacing().item_spacing.x;
+                    let name_width = name_width.min(width * 0.35);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(name_width, height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_width(name_width);
+                            ui.add(egui::Label::new(name).truncate());
+                        },
+                    );
+
+                    let buttons_width = button_width(ui, "Clear");
+                    let inputs_width =
+                        (width - name_width - buttons_width - 2.0 * spacing).max(40.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(inputs_width, height),
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        |ui| {
+                            ui.set_width(inputs_width);
+                            let inputs = target.inputs(&page.draft);
+                            if inputs.is_empty() {
+                                ui.label(RichText::new("Not bound").weak());
+                            }
+                            for (index, &input) in inputs.iter().enumerate() {
+                                // egui can't wrap a frame: wrap by hand.
+                                let fits =
+                                    ui.available_size_before_wrap().x >= chip_width(ui, input);
+                                if index > 0 && !fits {
+                                    ui.end_row();
+                                }
+                                if input_chip(ui, input) {
+                                    click = Some(RowClick::Remove(index));
+                                }
+                            }
+                        },
+                    );
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let bound = !target.inputs(&page.draft).is_empty();
+                        let clear = ui.add_enabled(bound, egui::Button::new("Clear"));
+                        if clear.on_hover_text("Remove every input").clicked() {
+                            click = Some(RowClick::Clear);
+                        }
+                    });
+                });
+            });
+    });
+
+    match click {
+        Some(RowClick::Remove(index)) => {
+            target.inputs_mut(&mut page.draft).remove(index);
+        }
+        Some(RowClick::Clear) => target.inputs_mut(&mut page.draft).clear(),
+        None => {}
+    }
+}
+
+/// The width `text` takes in the body font.
+fn text_width(ui: &egui::Ui, text: &str) -> f32 {
+    egui::WidgetText::from(text)
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x
+}
+
+/// The width a button showing `text` takes.
+fn button_width(ui: &egui::Ui, text: &str) -> f32 {
+    text_width(ui, text) + 2.0 * ui.spacing().button_padding.x
+}
+
+/// Margin between the frame of [`input_chip`] and its content.
+const CHIP_MARGIN: i8 = 6;
+
+/// The width [`input_chip`] takes for `input`.
+fn chip_width(ui: &egui::Ui, input: InputBinding) -> f32 {
+    // + spacing between label and ×, margins, and the stroke on both sides.
+    text_width(ui, &input.label())
+        + 4.0
+        + button_width(ui, "×")
+        + 2.0 * f32::from(CHIP_MARGIN)
+        + 3.0
+}
+
+/// One input of a binding row, with a × to remove it. Returns whether the ×
+/// was clicked.
+fn input_chip(ui: &mut egui::Ui, input: InputBinding) -> bool {
+    let visuals = ui.visuals();
+    let mut removed = false;
+    egui::Frame::new()
+        .fill(visuals.widgets.inactive.weak_bg_fill)
+        .stroke(visuals.widgets.noninteractive.bg_stroke)
+        .corner_radius(4)
+        .inner_margin(egui::Margin::symmetric(CHIP_MARGIN, 1))
+        .show(ui, |ui| {
+            // A chip never breaks: the row wraps whole chips instead.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(input.label());
+                removed = ui.small_button("×").on_hover_text("Remove").clicked();
+            });
+        });
+    removed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +377,50 @@ mod tests {
                 .0
                 .contains(GuiContext::Navbar)
         );
+    }
+
+    fn input_harness() -> Harness<'static, SettingsPage> {
+        let mut harness = harness();
+        harness.state_mut().select_tab(SettingsTab::Input);
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn test_the_input_tab_shows_the_inputs_of_the_chosen_player() {
+        let mut harness = input_harness();
+        harness.get_by_label("Select");
+        harness.get_by_label("Pad D-pad Up");
+        // Player 1's Start key.
+        harness.get_by_label("Return");
+
+        harness.get_by_label("Player 2").click();
+        harness.run();
+
+        assert_eq!(harness.state().player, Player::Two);
+        harness.get_by_label("Pad D-pad Up");
+        assert!(harness.query_by_label("Return").is_none());
+    }
+
+    #[test]
+    fn test_the_cross_removes_an_input() {
+        let mut harness = input_harness();
+        let before = harness.state().draft.input.player1.up.clone();
+
+        harness.get_all_by_label("×").next().unwrap().click();
+        harness.run();
+
+        assert_eq!(harness.state().draft.input.player1.up, before[1..]);
+    }
+
+    #[test]
+    fn test_clear_removes_every_input_of_a_row() {
+        let mut harness = input_harness();
+
+        harness.get_all_by_label("Clear").next().unwrap().click();
+        harness.run();
+
+        assert_eq!(harness.state().draft.input.player1.up, []);
+        harness.get_by_label("Not bound");
     }
 }
