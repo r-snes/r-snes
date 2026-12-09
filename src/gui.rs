@@ -340,9 +340,11 @@ impl Gui {
         egui::Popup::is_any_open(&self.egui_canvas.ctx)
     }
 
-    /// Whether a menu or a window is open.
-    pub fn menu_open(&self) -> bool {
-        self.popup_open() || self.state.any_open()
+    /// Whether the navbar is open
+    pub fn navbar_open(&self) -> bool {
+        // for now, the navbar (menu bar) is the only thing which creates pop-ups,
+        // so we can just forward this
+        self.popup_open()
     }
 
     /// Opens the save state window.

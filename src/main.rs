@@ -159,7 +159,7 @@ fn gui_emu_loop(
         // queue intact, so resuming picks up exactly where the sound left off.
         let running = !or([
             paused,
-            gui.menu_open() && pause_when.contains(config::GuiContext::Navbar),
+            gui.navbar_open() && pause_when.contains(config::GuiContext::Navbar),
             #[cfg(feature = "plugins")]
             (gui.pending_perm_request() && pause_when.contains(config::GuiContext::PermRequest)),
             gui.rom_info_open() && pause_when.contains(config::GuiContext::RomInfo),
