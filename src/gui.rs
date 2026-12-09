@@ -284,6 +284,7 @@ impl Gui {
 
         let canvas = window.into_canvas().build().map_err(|e| e.to_string())?;
         let egui_canvas = EguiCanvas::new(&canvas);
+        Self::setup_fonts(&egui_canvas.ctx);
         let event_pump = sdl_ctx.event_pump()?;
 
         let audio_subsystem = sdl_ctx.audio()?;
@@ -321,6 +322,13 @@ impl Gui {
             controller,
             stick_dirs: StickDirs::default(),
         })
+    }
+
+    // Setup fonts (call once during initialization)
+    fn setup_fonts(ctx: &egui::Context) {
+        let mut fonts = egui::FontDefinitions::default();
+        egui_phosphor_icons::add_fonts(&mut fonts);
+        ctx.set_fonts(fonts);
     }
 
     pub fn config(&self) -> &RSnesConfig {

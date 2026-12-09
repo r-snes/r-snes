@@ -97,6 +97,7 @@ opener = "0.9.0"
 directories = "6.0.0"
 toml = { version = "1.2.2", features = ["serde"] }
 enumset = { version = "1.1.15", features = ["serde"] }
+egui_phosphor_icons = "0.5.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"

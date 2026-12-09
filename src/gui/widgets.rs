@@ -4,7 +4,7 @@ use std::time::SystemTime;
 use std::{error::Error, io::ErrorKind::NotFound};
 
 use bus::cartridge::header::RomHeader;
-use egui_sdl2::egui::{self, RichText};
+use egui_sdl2::egui::{self, RichText, Vec2};
 use ppu::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
 use crate::gui::show_os_string::show_os_string;
@@ -810,6 +810,7 @@ pub fn config_error_box(
                         }
                         ConfigLoadError::IoError(io_err, path) if matches!(io_err.kind(), NotFound) => {
                             ui.horizontal(|ui| {
+                                ui.style_mut().spacing.item_spacing = Vec2::splat(4.0);
                                 ui.label("It seems like you have no config file at ");
                                 show_os_string(ui, path.as_os_str());
                             });
@@ -830,6 +831,7 @@ pub fn config_error_box(
                         }
                         ConfigLoadError::TomlError(toml_err, path) => {
                             ui.horizontal(|ui| {
+                                ui.style_mut().spacing.item_spacing = Vec2::splat(4.0);
                                 ui.label("Your config file at ");
                                 show_os_string(ui, path.as_os_str());
                                 ui.label("isn't a valid R-SNES configuration file, see the error below:");
