@@ -209,6 +209,12 @@ impl SettingsPage {
         self.draft != self.saved
     }
 
+    /// Throws away the unsaved changes.
+    pub fn revert(&mut self) {
+        self.draft = self.saved.clone();
+        self.listening = None;
+    }
+
     pub fn select_tab(&mut self, tab: SettingsTab) {
         self.tab = tab;
         self.listening = None;
@@ -320,6 +326,18 @@ mod tests {
 
         page.saved = page.draft.clone();
         assert!(!page.has_changes());
+    }
+
+    #[test]
+    fn test_revert_throws_away_the_changes() {
+        let mut page = page();
+        page.listen(P1_A, BindMode::Replace);
+        page.bind(InputBinding::key(SdlKeycode::K));
+        page.listen(P1_A, BindMode::Add);
+
+        page.revert();
+        assert!(!page.has_changes());
+        assert!(page.listening.is_none());
     }
 
     #[test]
