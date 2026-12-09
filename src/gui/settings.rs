@@ -1,4 +1,5 @@
 use egui_sdl2::sdl2;
+use enumset::EnumSet;
 use sdl2::event::Event as SdlEvent;
 use sdl2::keyboard::Keycode as SdlKeycode;
 
@@ -6,7 +7,7 @@ use super::SnesButton;
 use super::command::Command;
 use super::input::{STICK_DEADZONE, held_modifiers, is_modifier_key};
 use crate::config::RSnesConfig;
-use crate::config::input::{InputBinding, Player};
+use crate::config::input::{InputBinding, Player, PlayerInput};
 
 /// A section of the settings page, picked in its top bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -64,6 +65,34 @@ pub enum BindTarget {
 }
 
 impl BindTarget {
+    /// Every target: the buttons of each player, then the hotkeys.
+    fn all() -> impl Iterator<Item = BindTarget> {
+        let buttons = EnumSet::<Player>::all().iter().flat_map(|player| {
+            PlayerInput::BUTTONS
+                .into_iter()
+                .map(move |button| BindTarget::Button { player, button })
+        });
+        buttons.chain(Command::ALL.iter().map(|&cmd| BindTarget::Hotkey(cmd)))
+    }
+
+    /// The player of a SNES button, `None` for a hotkey.
+    pub fn player(self) -> Option<Player> {
+        match self {
+            BindTarget::Button { player, .. } => Some(player),
+            BindTarget::Hotkey(_) => None,
+        }
+    }
+
+    /// Its name in conflict tooltips, like Player 2 A or Hotkey "Pause / resume".
+    pub fn label(self) -> String {
+        match self {
+            BindTarget::Button { player, button } => {
+                format!("{} {}", player.label(), button_label(button))
+            }
+            BindTarget::Hotkey(cmd) => format!("Hotkey \"{}\"", cmd.description()),
+        }
+    }
+
     /// The inputs bound to it in `config`.
     pub fn inputs(self, config: &RSnesConfig) -> &[InputBinding] {
         match self {
@@ -78,6 +107,21 @@ impl BindTarget {
             BindTarget::Button { player, button } => config.input.player_mut(player).inputs_mut(button),
             BindTarget::Hotkey(cmd) => config.hotkeys.inputs_mut(cmd),
         }
+    }
+
+    /// The other targets that `input` also triggers in `config`.
+    ///
+    /// A controller plays a single player, so the controller inputs of two
+    /// players never clash. A hotkey's controller input works from any
+    /// controller, so it clashes with every player.
+    pub fn conflicts(self, config: &RSnesConfig, input: InputBinding) -> Vec<BindTarget> {
+        Self::all()
+            .filter(|&other| other != self && other.inputs(config).contains(&input))
+            .filter(|&other| match (self.player(), other.player()) {
+                (Some(p), Some(q)) => !input.is_pad() || p == q,
+                _ => true,
+            })
+            .collect()
     }
 }
 
@@ -584,5 +628,52 @@ mod tests {
         page.handle_event(&key_down(SdlKeycode::Escape, SdlMod::NOMOD));
         assert!(page.listening.is_none());
         assert_eq!(page.draft, RSnesConfig::default());
+    }
+
+    #[test]
+    fn test_keys_clash_across_players_and_hotkeys() {
+        let mut config = RSnesConfig::default();
+        let p2_b = BindTarget::Button {
+            player: Player::Two,
+            button: SnesButton::B,
+        };
+        let pause = BindTarget::Hotkey(Command::TogglePause);
+        let d = InputBinding::key(SdlKeycode::D);
+        p2_b.inputs_mut(&mut config).push(d);
+        pause.inputs_mut(&mut config).push(d);
+
+        assert_eq!(P1_A.conflicts(&config, d), [p2_b, pause]);
+        assert_eq!(pause.conflicts(&config, d), [P1_A, p2_b]);
+    }
+
+    #[test]
+    fn test_controller_inputs_only_clash_for_one_player_or_hotkeys() {
+        let mut config = RSnesConfig::default();
+        let p1_b = BindTarget::Button {
+            player: Player::One,
+            button: SnesButton::B,
+        };
+        let pad_b = InputBinding::PadButton(SdlButton::B);
+        // Player 2's A has it too, but plays another controller.
+        assert_eq!(P1_A.conflicts(&config, pad_b), []);
+
+        p1_b.inputs_mut(&mut config).push(pad_b);
+        let pause = BindTarget::Hotkey(Command::TogglePause);
+        pause.inputs_mut(&mut config).push(pad_b);
+        assert_eq!(P1_A.conflicts(&config, pad_b), [p1_b, pause]);
+    }
+
+    #[test]
+    fn test_the_defaults_have_no_conflicts() {
+        let config = RSnesConfig::default();
+        for target in BindTarget::all() {
+            for &input in target.inputs(&config) {
+                assert_eq!(
+                    target.conflicts(&config, input),
+                    [],
+                    "{input:?} of {target:?}"
+                );
+            }
+        }
     }
 }
