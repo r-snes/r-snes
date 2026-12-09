@@ -74,18 +74,29 @@ fn tab_bar(ui: &mut egui::Ui, page: &mut SettingsPage) {
     });
 }
 
-/// The bar along the bottom: whether the draft has unsaved changes, and Save.
+/// The bar along the bottom: whether the draft has unsaved changes, Revert
+/// and Save. Both buttons are greyed out without changes.
 fn footer(ui: &mut egui::Ui, page: &mut SettingsPage) {
+    let changes = page.has_changes();
     ui.horizontal(|ui| {
-        if page.has_changes() {
+        if changes {
             ui.colored_label(ui.visuals().warn_fg_color, "Unsaved changes");
         } else {
             ui.weak("No changes");
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let save = egui::Button::new("Save").min_size(egui::vec2(80.0, 24.0));
-            if ui.add(save).clicked() {
+            let size = egui::vec2(80.0, 24.0);
+            if ui
+                .add_enabled(changes, egui::Button::new("Save").min_size(size))
+                .clicked()
+            {
                 page.action = Some(SettingsAction::Save);
+            }
+            if ui
+                .add_enabled(changes, egui::Button::new("Revert").min_size(size))
+                .clicked()
+            {
+                page.revert();
             }
         });
     });
@@ -421,7 +432,7 @@ fn input_chip(ui: &mut egui::Ui, input: InputBinding) -> bool {
 mod tests {
     use super::*;
     use crate::config::RSnesConfig;
-    use crate::gui::test_utils::click;
+    use crate::gui::test_utils::{click, is_disabled};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
@@ -470,8 +481,33 @@ mod tests {
     #[test]
     fn test_save_asks_to_save() {
         let mut harness = harness();
+        harness.get_by_label("A menu or a window is open").click();
+        harness.run();
         click(&mut harness, "Save");
         assert_eq!(harness.state().action, Some(SettingsAction::Save));
+    }
+
+    #[test]
+    fn test_save_and_revert_are_greyed_out_without_changes() {
+        let mut harness = harness();
+        assert!(is_disabled(&harness, "Save"));
+        assert!(is_disabled(&harness, "Revert"));
+
+        harness.get_by_label("A menu or a window is open").click();
+        harness.run();
+        assert!(!is_disabled(&harness, "Save"));
+        assert!(!is_disabled(&harness, "Revert"));
+    }
+
+    #[test]
+    fn test_revert_throws_away_the_changes() {
+        let mut harness = harness();
+        harness.get_by_label("A menu or a window is open").click();
+        harness.run();
+
+        click(&mut harness, "Revert");
+        assert!(!harness.state().has_changes());
+        harness.get_by_label("No changes");
     }
 
     #[test]
