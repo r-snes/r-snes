@@ -53,7 +53,7 @@ pub fn show_os_string(ui: &mut egui::Ui, os_str: &OsStr) {
         }
         DisplayOsString::ControlChars(s) => {
             boxed_frame(ui, |ui| {
-                ui.code(&format!("{s:?}"));
+                ui.code(format!("{s:?}"));
                 ui.label(icons::WARNING.fill()).on_hover_text(
                     "Contains control characters which can't be rendered (show as escape sequences)",
                 );
@@ -61,7 +61,7 @@ pub fn show_os_string(ui: &mut egui::Ui, os_str: &OsStr) {
         }
         DisplayOsString::NonUnicode(s) => {
             boxed_frame(ui, |ui| {
-                ui.code(&format!("{s:?}"));
+                ui.code(format!("{s:?}"));
                 ui.label(icons::WARNING.fill())
                     .on_hover_text("Non-unicode: shown with escape sequences");
             });
