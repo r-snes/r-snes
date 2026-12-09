@@ -350,6 +350,7 @@ impl Gui {
     fn run_settings_action(&mut self, action: SettingsAction) {
         match action {
             SettingsAction::Close => self.state.settings = None,
+            SettingsAction::Save => self.state.save_settings(),
         }
     }
 

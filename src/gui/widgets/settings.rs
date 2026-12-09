@@ -21,10 +21,17 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage) {
             .show_separator_line(false)
             .show(ui, |ui| tab_bar(ui, page))
             .response;
-        // Thicker and darker than the lines between rows, to set the tabs
-        // apart from the content.
-        let stroke = egui::Stroke::new(2.0, ui.visuals().weak_text_color());
-        ui.painter().hline(tabs.rect.x_range(), tabs.rect.bottom(), stroke);
+        section_line(ui, tabs.rect.x_range(), tabs.rect.bottom());
+        let above_footer = egui::Margin {
+            top: ui.spacing().window_margin.top,
+            ..egui::Margin::ZERO
+        };
+        let footer = egui::Panel::bottom("settings_footer")
+            .frame(egui::Frame::new().inner_margin(above_footer))
+            .show_separator_line(false)
+            .show(ui, |ui| footer(ui, page))
+            .response;
+        section_line(ui, footer.rect.x_range(), footer.rect.top());
         egui::CentralPanel::no_frame().show(ui, |ui| {
             egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
                 // Measured before anything can widen the content.
@@ -37,6 +44,13 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage) {
             });
         });
     });
+}
+
+/// The line between the content and the tabs or the footer: thicker and
+/// darker than the lines between rows, to set them apart.
+fn section_line(ui: &egui::Ui, x_range: egui::Rangef, y: f32) {
+    let stroke = egui::Stroke::new(2.0, ui.visuals().weak_text_color());
+    ui.painter().hline(x_range, y, stroke);
 }
 
 /// The frame of the page: a sheet set apart from the window's edges, with
@@ -55,6 +69,23 @@ fn tab_bar(ui: &mut egui::Ui, page: &mut SettingsPage) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if close_cross(ui).on_hover_text("Close (Esc)").clicked() {
                 page.action = Some(SettingsAction::Close);
+            }
+        });
+    });
+}
+
+/// The bar along the bottom: whether the draft has unsaved changes, and Save.
+fn footer(ui: &mut egui::Ui, page: &mut SettingsPage) {
+    ui.horizontal(|ui| {
+        if page.has_changes() {
+            ui.colored_label(ui.visuals().warn_fg_color, "Unsaved changes");
+        } else {
+            ui.weak("No changes");
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let save = egui::Button::new("Save").min_size(egui::vec2(80.0, 24.0));
+            if ui.add(save).clicked() {
+                page.action = Some(SettingsAction::Save);
             }
         });
     });
@@ -135,6 +166,7 @@ fn input_tab(ui: &mut egui::Ui, page: &mut SettingsPage, row_width: f32) {
             row_width,
         );
     }
+    ui.add_space(2.5);
 }
 
 /// The hotkeys tab: one row per command, `row_width` wide.
@@ -154,6 +186,7 @@ fn hotkeys_tab(ui: &mut egui::Ui, page: &mut SettingsPage, row_width: f32) {
             row_width,
         );
     }
+    ui.add_space(2.5);
 }
 
 /// The width of the name column of binding rows: the longest of `names`,
@@ -422,6 +455,23 @@ mod tests {
         let mut harness = harness();
         click(&mut harness, "Close settings");
         assert_eq!(harness.state().action, Some(SettingsAction::Close));
+    }
+
+    #[test]
+    fn test_the_footer_tells_if_there_are_unsaved_changes() {
+        let mut harness = harness();
+        harness.get_by_label("No changes");
+
+        harness.get_by_label("A menu or a window is open").click();
+        harness.run();
+        harness.get_by_label("Unsaved changes");
+    }
+
+    #[test]
+    fn test_save_asks_to_save() {
+        let mut harness = harness();
+        click(&mut harness, "Save");
+        assert_eq!(harness.state().action, Some(SettingsAction::Save));
     }
 
     #[test]
