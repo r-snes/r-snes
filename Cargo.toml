@@ -100,6 +100,7 @@ log = "0.4.35"
 env_logger = "0.11.13"
 toml = { version = "1.2.2", features = ["serde"] }
 enumset = { version = "1.1.15", features = ["serde"] }
+egui_phosphor_icons = "0.5.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"
