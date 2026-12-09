@@ -74,18 +74,22 @@ fn tab_bar(ui: &mut egui::Ui, page: &mut SettingsPage) {
     });
 }
 
-/// The bar along the bottom: whether the draft has unsaved changes, Revert
-/// and Save. Both buttons are greyed out without changes.
+/// The bar along the bottom: Reset to defaults for the current tab, then
+/// whether the draft has unsaved changes, Revert and Save. Each button is
+/// greyed out when it has nothing to do.
 fn footer(ui: &mut egui::Ui, page: &mut SettingsPage) {
+    let size = egui::vec2(80.0, 24.0);
     let changes = page.has_changes();
     ui.horizontal(|ui| {
-        if changes {
-            ui.colored_label(ui.visuals().warn_fg_color, "Unsaved changes");
-        } else {
-            ui.weak("No changes");
+        let reset = egui::Button::new("Reset to defaults").min_size(size);
+        if ui
+            .add_enabled(page.can_reset_tab(), reset)
+            .on_hover_text(reset_hint(page))
+            .clicked()
+        {
+            page.reset_tab();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let size = egui::vec2(80.0, 24.0);
             if ui
                 .add_enabled(changes, egui::Button::new("Save").min_size(size))
                 .clicked()
@@ -98,8 +102,22 @@ fn footer(ui: &mut egui::Ui, page: &mut SettingsPage) {
             {
                 page.revert();
             }
+            if changes {
+                ui.colored_label(ui.visuals().warn_fg_color, "Unsaved changes");
+            } else {
+                ui.weak("No changes");
+            }
         });
     });
+}
+
+/// What Reset to defaults puts back in the current tab.
+fn reset_hint(page: &SettingsPage) -> String {
+    match page.tab {
+        SettingsTab::General => "Puts back the default options of this tab".to_owned(),
+        SettingsTab::Input => format!("Puts back the default inputs of {}", page.player.label()),
+        SettingsTab::Hotkeys => "Puts back the default hotkeys".to_owned(),
+    }
 }
 
 /// A cross like the one closing egui windows, which egui keeps private.
@@ -508,6 +526,33 @@ mod tests {
         click(&mut harness, "Revert");
         assert!(!harness.state().has_changes());
         harness.get_by_label("No changes");
+    }
+
+    #[test]
+    fn test_reset_to_defaults_resets_the_tab() {
+        let mut harness = harness();
+        assert!(is_disabled(&harness, "Reset to defaults"));
+
+        harness.get_by_label("A menu or a window is open").click();
+        harness.run();
+        click(&mut harness, "Reset to defaults");
+        assert!(!harness.state().has_changes());
+        assert!(is_disabled(&harness, "Reset to defaults"));
+    }
+
+    #[test]
+    fn test_reset_to_defaults_only_resets_the_shown_player() {
+        let mut harness = input_harness();
+        harness.state_mut().draft.input.player1.a.clear();
+        harness.run();
+        harness.get_by_label("Player 2").click();
+        harness.run();
+        assert!(is_disabled(&harness, "Reset to defaults"));
+
+        harness.get_by_label("Player 1").click();
+        harness.run();
+        click(&mut harness, "Reset to defaults");
+        assert!(!harness.state().has_changes());
     }
 
     #[test]
