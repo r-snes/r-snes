@@ -882,37 +882,37 @@ impl Gui {
         }
     }
 
-    fn run_config_ui_action(&mut self, action: ConfigUiAction) {
-        let create_new_config = |gui: &mut Self| -> Option<std::fs::File> {
-            let path = gui.state.config_path.as_ref()?;
-            if let Some(parent) = path.parent() {
-                match std::fs::create_dir_all(parent) {
-                    Ok(()) => (),
-                    Err(e) => {
-                        gui.pass_error(Box::new(e));
-                        return None;
-                    }
-                }
-            }
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
-                Ok(file) => Some(file),
+    fn create_new_config(&mut self) -> Option<std::fs::File> {
+        let path = self.state.config_path.as_ref()?;
+        if let Some(parent) = path.parent() {
+            match std::fs::create_dir_all(parent) {
+                Ok(()) => (),
                 Err(e) => {
-                    gui.pass_error(Box::new(e));
-                    None
+                    self.pass_error(Box::new(e));
+                    return None;
                 }
             }
-        };
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+            Ok(file) => Some(file),
+            Err(e) => {
+                self.pass_error(Box::new(e));
+                None
+            }
+        }
+    }
 
+    fn run_config_ui_action(&mut self, action: ConfigUiAction) {
         match action {
             ConfigUiAction::Close => self.state.config_ui = None,
             ConfigUiAction::Reload => self.state.reload_config(),
             ConfigUiAction::CreateEmptyConfig => {
-                if create_new_config(self).is_some() {
+                if self.create_new_config().is_some() {
                     self.state.reload_config();
                 }
             }
             ConfigUiAction::CreateDefaultConfig => {
-                if let Some(mut file) = create_new_config(self) {
+                if let Some(mut file) = self.create_new_config() {
                     self.unwrap_result(
                         file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()),
                     );
