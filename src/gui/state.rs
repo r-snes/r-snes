@@ -7,7 +7,7 @@ use egui_sdl2::egui;
 use plugins::plugin::Plugin;
 
 use super::SlotAction;
-use crate::config::LoadedConfig;
+use crate::config::{LoadedConfig, write_config};
 use crate::gui::settings::SettingsPage;
 use crate::gui::widgets::config::ConfigUi;
 
@@ -271,6 +271,23 @@ impl GuiState {
         .contains(&true)
     }
 
+    /// Puts the settings page's draft in use and writes it to the config
+    /// file. It stays in use even if the file can't be written.
+    pub fn save_settings(&mut self) {
+        let Some(settings) = &mut self.settings else {
+            return;
+        };
+        settings.saved = settings.draft.clone();
+        self.config_load.config = settings.draft.clone();
+        match write_config(self.config_load.path.as_ref(), &self.config_load.config) {
+            Ok(()) => {
+                self.config_load.error = None;
+                self.notify("Settings saved");
+            }
+            Err(e) => self.error_popup = Some(Box::new(e)),
+        }
+    }
+
     pub fn notify(&mut self, msg: impl ToString) {
         self.notification = Some(Notification::new(msg.to_string()))
     }
@@ -399,6 +416,54 @@ mod tests {
         assert!(state.close_all());
         assert!(state.save_state_picker.is_none());
         assert!(!state.close_all(), "nothing left to close");
+    }
+
+    /// A state with the settings page open, its config file in `folder`.
+    fn settings_state(folder: &tempfile::TempDir) -> GuiState {
+        let path = folder.path().join("r-snes_config.toml");
+        GuiState {
+            config_load: LoadedConfig {
+                path: Some(path),
+                ..Default::default()
+            },
+            settings: Some(SettingsPage::new(RSnesConfig::default())),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_saving_settings_uses_them_and_writes_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut state = settings_state(&folder);
+        let settings = state.settings.as_mut().unwrap();
+        settings.draft.hotkeys.quit.clear();
+        let draft = settings.draft.clone();
+
+        state.save_settings();
+        assert_eq!(
+            state.config_load.config, draft,
+            "the running config is the draft"
+        );
+        assert!(!state.settings.as_ref().unwrap().has_changes());
+        let written = crate::config::read_config(state.config_load.path.as_ref()).unwrap();
+        assert_eq!(written, draft, "the file holds the draft");
+        assert!(state.notification.is_some());
+        assert!(state.error_popup.is_none());
+    }
+
+    #[test]
+    fn test_settings_that_cant_be_written_are_still_used() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut state = settings_state(&folder);
+        // A folder where the file should be: it can't be written.
+        std::fs::create_dir(state.config_load.path.as_ref().unwrap()).unwrap();
+        let settings = state.settings.as_mut().unwrap();
+        settings.draft.hotkeys.quit.clear();
+        let draft = settings.draft.clone();
+
+        state.save_settings();
+        assert_eq!(state.config_load.config, draft);
+        assert!(state.error_popup.is_some());
     }
 
     #[test]

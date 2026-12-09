@@ -173,6 +173,8 @@ pub enum Capture {
 pub enum SettingsAction {
     /// Close the page.
     Close,
+    /// Use the draft and write it to the config file.
+    Save,
 }
 
 /// The settings page, open over the game.
@@ -182,6 +184,8 @@ pub struct SettingsPage {
     pub player: Player,
     /// A copy of the configuration, as edited.
     pub draft: RSnesConfig,
+    /// The configuration as last saved, to tell if the draft has changes.
+    pub saved: RSnesConfig,
     /// The row waiting for an input, if any.
     pub listening: Option<Listening>,
     /// What the user asked for this frame.
@@ -189,14 +193,20 @@ pub struct SettingsPage {
 }
 
 impl SettingsPage {
-    pub fn new(draft: RSnesConfig) -> Self {
+    pub fn new(config: RSnesConfig) -> Self {
         Self {
             tab: SettingsTab::default(),
             player: Player::One,
-            draft,
+            draft: config.clone(),
+            saved: config.clone(),
             listening: None,
             action: None,
         }
+    }
+
+    /// Whether the draft differs from the saved configuration.
+    pub fn has_changes(&self) -> bool {
+        self.draft != self.saved
     }
 
     pub fn select_tab(&mut self, tab: SettingsTab) {
@@ -297,6 +307,19 @@ mod tests {
     fn captures(events: &[SdlEvent]) -> Vec<Capture> {
         let mut listening = Listening::new(P1_A, BindMode::Replace);
         events.iter().map(|event| listening.capture(event)).collect()
+    }
+
+    #[test]
+    fn test_a_bound_input_is_a_change_until_saved() {
+        let mut page = page();
+        assert!(!page.has_changes());
+
+        page.listen(P1_A, BindMode::Add);
+        page.bind(InputBinding::key(SdlKeycode::K));
+        assert!(page.has_changes());
+
+        page.saved = page.draft.clone();
+        assert!(!page.has_changes());
     }
 
     #[test]
