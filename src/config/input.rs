@@ -92,6 +92,11 @@ impl InputBinding {
         Self::PadAxis { axis, positive }
     }
 
+    /// Whether this is a controller input.
+    pub fn is_pad(self) -> bool {
+        matches!(self, Self::PadButton(_) | Self::PadAxis { .. })
+    }
+
     /// The text shown on screen. Keys are written like in the configuration,
     /// with Escape shortened to "Esc" and GUI named after the key of the OS.
     /// Controller inputs are named after an Xbox controller.

@@ -342,7 +342,7 @@ fn binding_row(
                                     if index > 0 && !fits {
                                         ui.end_row();
                                     }
-                                    if input_chip(ui, input) {
+                                    if input_chip(ui, page, target, input) {
                                         click = Some(RowClick::Remove(index));
                                     }
                                 }
@@ -425,14 +425,26 @@ fn chip_width(ui: &egui::Ui, input: InputBinding) -> f32 {
         + 3.0
 }
 
-/// One input of a binding row, with a × to remove it. Returns whether the ×
-/// was clicked.
-fn input_chip(ui: &mut egui::Ui, input: InputBinding) -> bool {
+/// One input of `target`'s row, with a × to remove it. Outlined when the
+/// input also triggers something else. Returns whether the × was clicked.
+fn input_chip(
+    ui: &mut egui::Ui,
+    page: &SettingsPage,
+    target: BindTarget,
+    input: InputBinding,
+) -> bool {
+    let conflicts = target.conflicts(&page.draft, input);
     let visuals = ui.visuals();
+    let stroke = if conflicts.is_empty() {
+        visuals.widgets.noninteractive.bg_stroke
+    } else {
+        egui::Stroke::new(1.5, visuals.warn_fg_color)
+    };
+
     let mut removed = false;
-    egui::Frame::new()
+    let chip = egui::Frame::new()
         .fill(visuals.widgets.inactive.weak_bg_fill)
-        .stroke(visuals.widgets.noninteractive.bg_stroke)
+        .stroke(stroke)
         .corner_radius(4)
         .inner_margin(egui::Margin::symmetric(CHIP_MARGIN, 1))
         .show(ui, |ui| {
@@ -442,7 +454,13 @@ fn input_chip(ui: &mut egui::Ui, input: InputBinding) -> bool {
                 ui.label(input.label());
                 removed = ui.small_button("×").on_hover_text("Remove").clicked();
             });
-        });
+        })
+        .response;
+
+    if !conflicts.is_empty() {
+        let others: Vec<String> = conflicts.iter().map(|other| other.label()).collect();
+        chip.on_hover_text(format!("Also bound to {}", others.join(", ")));
+    }
     removed
 }
 
