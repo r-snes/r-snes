@@ -215,6 +215,34 @@ impl SettingsPage {
         self.listening = None;
     }
 
+    /// The draft with what the current tab shows put back to its defaults:
+    /// only the shown player in the input tab.
+    fn with_tab_reset(&self) -> RSnesConfig {
+        let mut defaults = RSnesConfig::default();
+        let mut config = self.draft.clone();
+        match self.tab {
+            SettingsTab::General => config.general = defaults.general,
+            SettingsTab::Input => {
+                let player = std::mem::take(defaults.input.player_mut(self.player));
+                *config.input.player_mut(self.player) = player;
+            }
+            SettingsTab::Hotkeys => config.hotkeys = defaults.hotkeys,
+        }
+        config
+    }
+
+    /// Whether the current tab shows something other than its defaults.
+    pub fn can_reset_tab(&self) -> bool {
+        self.with_tab_reset() != self.draft
+    }
+
+    /// Puts back the defaults of what the current tab shows. Like any
+    /// edit, it's only kept once saved.
+    pub fn reset_tab(&mut self) {
+        self.draft = self.with_tab_reset();
+        self.listening = None;
+    }
+
     pub fn select_tab(&mut self, tab: SettingsTab) {
         self.tab = tab;
         self.listening = None;
@@ -338,6 +366,49 @@ mod tests {
         page.revert();
         assert!(!page.has_changes());
         assert!(page.listening.is_none());
+    }
+
+    #[test]
+    fn test_reset_puts_back_the_defaults_of_the_general_tab() {
+        let mut page = page();
+        assert!(!page.can_reset_tab());
+        page.draft.general.pause_when.0.clear();
+        page.draft.hotkeys.quit.clear();
+        assert!(page.can_reset_tab());
+
+        page.reset_tab();
+        assert_eq!(page.draft.general, RSnesConfig::default().general);
+        assert!(page.draft.hotkeys.quit.is_empty(), "other tabs are kept");
+        assert!(!page.can_reset_tab());
+    }
+
+    #[test]
+    fn test_reset_puts_back_the_defaults_of_the_shown_player_only() {
+        let mut page = page();
+        page.select_tab(SettingsTab::Input);
+        page.select_player(Player::Two);
+        page.draft.input.player1.a.clear();
+        assert!(!page.can_reset_tab(), "player 1 isn't shown");
+        page.draft.input.player2.a.clear();
+        page.listen(P1_A, BindMode::Add);
+
+        page.reset_tab();
+        let defaults = RSnesConfig::default();
+        assert_eq!(page.draft.input.player2, defaults.input.player2);
+        assert!(page.draft.input.player1.a.is_empty());
+        assert!(page.listening.is_none());
+    }
+
+    #[test]
+    fn test_reset_puts_back_the_default_hotkeys() {
+        let mut page = page();
+        page.select_tab(SettingsTab::Hotkeys);
+        page.draft.hotkeys.quit.clear();
+        page.draft.general.pause_when.0.clear();
+
+        page.reset_tab();
+        assert_eq!(page.draft.hotkeys, RSnesConfig::default().hotkeys);
+        assert!(page.draft.general.pause_when.0.is_empty());
     }
 
     #[test]
