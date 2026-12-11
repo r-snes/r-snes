@@ -4,7 +4,7 @@
 //! always 16 half-pixels wide (8x8 tiles become 16x8, 16x16 stays 16x16).
 //! The left half-pixel of each pixel shows the sub screen, the right one the main screen.
 //! HOFS still counts full pixels: each step scrolls by 2 half-pixels.
-//! Sprites, windows and mosaic are counted in full pixels too.
+//! Sprites, windows and mosaic are counted in full pixels: a 1x1 mosaic makes both half-pixels of a pixel show the left one.
 //! There is no main + sub color math: only the fixed color, added to both half-pixels.
 //! BG1 uses 8 palettes of 16 colors, BG2 8 palettes of 4 colors. Color 0 is transparent.
 //! BG3 is not drawn and there is no offset-per-tile in this mode.
@@ -382,6 +382,45 @@ mod tests {
         let r = render(&ppu);
         assert_eq!(fb_pixel(&r, 0, 0), (0, 0, 0));
         assert_eq!(fb_pixel(&r, 1, 0), red());
+    }
+
+    // ============================================================
+    // Mosaic
+    // ============================================================
+
+    // BG1 with every row of tile 0 set to `pattern` (plane 0), mosaic `mosaic` ($2106).
+    fn make_ppu_mosaic(pattern: u16, mosaic: u8) -> PPU {
+        let mut ppu = make_ppu_mode5();
+        enable(&mut ppu, 0x01);
+        setup_bg1_tiles(&mut ppu, 0x0000);
+        for row in 0..8 {
+            ppu.vram.memory[BG1_CHR + row] = pattern;
+        }
+        ppu.write(0x2106, mosaic);
+        ppu
+    }
+
+    // A 1x1 mosaic acts as 2x1 half-pixels: both halves show the left half-pixel.
+    #[test]
+    fn test_mode5_mosaic_1x1() {
+        // BG x 0, 2, 4, 6 opaque: without mosaic the right half-pixels are transparent.
+        let r = render(&make_ppu_mosaic(0x00AA, 0x00));
+        assert_eq!(fb_half_pixel(&r, 1, 0), (0, 0, 0));
+
+        let r = render(&make_ppu_mosaic(0x00AA, 0x01));
+        assert_eq!(fb_pixel(&r, 0, 0), red());
+        assert_eq!(fb_pixel(&r, 1, 0), red());
+    }
+
+    // Mosaic blocks count full pixels: a 2x2 block is 4 half-pixels wide,
+    // all showing BG x 0 (2 half-pixels per BG step).
+    #[test]
+    fn test_mode5_mosaic_block_full_pixels() {
+        // Only BG x 0 and 1 opaque.
+        let r = render(&make_ppu_mosaic(0x00C0, 0x11));
+        assert_eq!(fb_pixel(&r, 0, 0), red());
+        assert_eq!(fb_pixel(&r, 1, 0), red());
+        assert_eq!(fb_pixel(&r, 2, 0), (0, 0, 0));
     }
 
     // ============================================================

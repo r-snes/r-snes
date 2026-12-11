@@ -324,10 +324,12 @@ impl Renderer {
             if hires {
                 // The left half-pixel goes to the sub screen, the right one to the main screen.
                 // HOFS counts full pixels: each step scrolls by 2 half-pixels.
+                // Mosaic counts full pixels: both half-pixels show the first half-pixel of the block.
                 for (half, screens) in [(0, (false, p.to_sub)), (1, (p.to_main, false))] {
                     if !(screens.0 || screens.1) {
                         continue;
                     }
+                    let half = if p.mosaic { 0 } else { half };
                     let px = (2 * (src_x + scroll_x) + half) & (map_w - 1);
                     if let Some(pixel) = Self::bg_pixel(ppu, p, (tile_w, tile_h), px, py) {
                         self.deposit_bg(ppu, bg, x, pixel, screens);
