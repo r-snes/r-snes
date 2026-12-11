@@ -586,23 +586,33 @@ impl Renderer {
             let keep_main = region(clip_mode, inside);
             let main_color = if keep_main { main.color } else { 0 };
 
+            // Is color math active on this pixel?
+            let region_ok = region(math_region, inside);
+
             // Hires: the sub screen on the left half-pixel, the main screen on the right one.
+            // No main + sub math here: only the fixed color, on both half-pixels.
+            // The color window only clips the main screen to black.
             if hires {
-                let (r, g, b) = Self::apply_brightness(self.sub_line[x].color, brightness);
+                let sub = self.sub_line[x];
+                let left = if region_ok && Self::math_enabled(cgadsub, sub) { 
+                    Self::color_math(sub.color, fixed, subtract, half)
+                } else {
+                    sub.color
+                };
+                let right = if region_ok && Self::math_enabled(cgadsub, main) {
+                    Self::color_math(main_color, fixed, subtract, half && keep_main)
+                } else {
+                    main_color
+                };
+
+                let (r, g, b) = Self::apply_brightness(left, brightness);
                 self.set_pixel(2 * x, y, r, g, b);
-                let (r, g, b) = Self::apply_brightness(main_color, brightness);
+                let (r, g, b) = Self::apply_brightness(right, brightness);
                 self.set_pixel(2 * x + 1, y, r, g, b);
                 continue;
             }
 
-            // Is color math active on this pixel?
-            let region_ok = region(math_region, inside);
-            let layer_enabled = match main.layer {
-                Layer::Obj => (cgadsub & 0x10 != 0) && main.obj_math,
-                l => cgadsub & (1 << l.math_bit()) != 0,
-            };
-
-            let out = if region_ok && layer_enabled {
+            let out = if region_ok && Self::math_enabled(cgadsub, main) {
                 let sub_transparent = use_subscreen && self.sub_line[x].layer == Layer::Backdrop;
                 let sub = if use_subscreen && !sub_transparent {
                     self.sub_line[x].color
@@ -618,6 +628,15 @@ impl Renderer {
             let (r, g, b) = Self::apply_brightness(out, brightness);
             self.set_pixel(2 * x, y, r, g, b);
             self.set_pixel(2 * x + 1, y, r, g, b);
+        }
+    }
+
+    // True if CGADSUB enables color math on the layer of `px`.
+    // Sprites also need palettes 4-7.
+    fn math_enabled(cgadsub: u8, px: LinePixel) -> bool {
+        match px.layer {
+            Layer::Obj => (cgadsub & 0x10 != 0) && px.obj_math,
+            l => cgadsub & (1 << l.math_bit()) != 0,
         }
     }
 

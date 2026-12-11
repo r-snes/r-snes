@@ -5,6 +5,7 @@
 //! The left half-pixel of each pixel shows the sub screen, the right one the main screen.
 //! HOFS still counts full pixels: each step scrolls by 2 half-pixels.
 //! Sprites, windows and mosaic are counted in full pixels too.
+//! There is no main + sub color math: only the fixed color, added to both half-pixels.
 //! BG1 uses 8 palettes of 16 colors, BG2 8 palettes of 4 colors. Color 0 is transparent.
 //! BG3 is not drawn and there is no offset-per-tile in this mode.
 
@@ -381,6 +382,83 @@ mod tests {
         let r = render(&ppu);
         assert_eq!(fb_pixel(&r, 0, 0), (0, 0, 0));
         assert_eq!(fb_pixel(&r, 1, 0), red());
+    }
+
+    // ============================================================
+    // Color math
+    // ============================================================
+
+    fn rgb(color: u16) -> (u8, u8, u8) {
+        Renderer::apply_brightness(color, 15)
+    }
+
+    // The fixed color is added to both half-pixels: R 16 + G 31.
+    #[test]
+    fn test_mode5_fixed_color_on_both_halves() {
+        let mut ppu = make_ppu_mode5();
+        enable(&mut ppu, 0x01);
+        setup_bg1_tiles(&mut ppu, 0x0000);
+        set_color(&mut ppu, 1, 0x0010);
+        ppu.write(0x2132, 0x5F); // COLDATA: green 31
+        ppu.write(0x2131, 0x01); // CGADSUB: add, BG1
+
+        assert_eq!(fb_pixel(&render(&ppu), 0, 0), rgb(0x03F0));
+    }
+
+    // Half math applies with the fixed color: (16 + 14) / 2 = 15.
+    #[test]
+    fn test_mode5_fixed_color_half() {
+        let mut ppu = make_ppu_mode5();
+        enable(&mut ppu, 0x01);
+        setup_bg1_tiles(&mut ppu, 0x0000);
+        set_color(&mut ppu, 1, 0x0010);
+        ppu.write(0x2132, 0x2E); // COLDATA: red 14
+        ppu.write(0x2131, 0x41); // CGADSUB: add, half, BG1
+
+        assert_eq!(fb_pixel(&render(&ppu), 0, 0), rgb(0x000F));
+    }
+
+    // No main + sub math: with CGWSEL bit 1, the main screen still uses the fixed color (0), not the sub screen pixel.
+    #[test]
+    fn test_mode5_no_subscreen_math() {
+        let mut ppu = make_ppu_mode5();
+        ppu.write(0x212C, 0x01); // TM: BG1
+        ppu.write(0x212D, 0x02); // TS: BG2
+        setup_bg1_bg2(&mut ppu, 0x0000, 0x0400);
+        ppu.write(0x2130, 0x02); // CGWSEL: math with the sub screen
+        ppu.write(0x2131, 0x03); // CGADSUB: add, BG1 and BG2
+
+        let r = render(&ppu);
+        assert_eq!(fb_half_pixel(&r, 0, 0), blue());
+        assert_eq!(fb_half_pixel(&r, 1, 0), red());
+    }
+
+    // Each half-pixel follows the CGADSUB bit of its own layer.
+    #[test]
+    fn test_mode5_math_per_half_layer() {
+        let mut ppu = make_ppu_mode5();
+        ppu.write(0x212C, 0x01); // TM: BG1
+        ppu.write(0x212D, 0x02); // TS: BG2
+        setup_bg1_bg2(&mut ppu, 0x0000, 0x0400);
+        ppu.write(0x2132, 0x5F); // COLDATA: green 31
+        ppu.write(0x2131, 0x02); // CGADSUB: add, BG2 only
+
+        let r = render(&ppu);
+        assert_eq!(fb_half_pixel(&r, 0, 0), rgb(0x7FE0));
+        assert_eq!(fb_half_pixel(&r, 1, 0), red());
+    }
+
+    // The color window clips the main screen to black, not the sub screen.
+    #[test]
+    fn test_mode5_clip_main_only() {
+        let mut ppu = make_ppu_mode5();
+        enable(&mut ppu, 0x01);
+        setup_bg1_tiles(&mut ppu, 0x0000);
+        ppu.write(0x2130, 0xC0); // CGWSEL: clip main to black everywhere
+
+        let r = render(&ppu);
+        assert_eq!(fb_half_pixel(&r, 0, 0), red());
+        assert_eq!(fb_half_pixel(&r, 1, 0), (0, 0, 0));
     }
 
     // ============================================================
