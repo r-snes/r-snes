@@ -596,7 +596,7 @@ impl Renderer {
             // The color window only clips the main screen to black.
             if hires {
                 let sub = self.sub_line[x];
-                let left = if region_ok && Self::math_enabled(cgadsub, sub) { 
+                let left = if region_ok && Self::math_enabled(cgadsub, sub) {
                     Self::color_math(sub.color, fixed, subtract, half)
                 } else {
                     sub.color
