@@ -299,6 +299,12 @@ impl Renderer {
             line -= ppu.mosaic_voffset() as isize;
         }
 
+        // Interlace in BG hires: BG y is counted in half-lines, field 0 shows the even ones
+        // and field 1 the odd ones. VOFS counts half-lines too, so it is not doubled.
+        if hires && ppu.interlace() {
+            line = line * 2 + ppu.field() as isize;
+        }
+
         // Horizontal mosaic: blocks start at screen x = 0, whatever the scroll.
         let block = if p.mosaic {
             ppu.regs.mosaic_size() as usize

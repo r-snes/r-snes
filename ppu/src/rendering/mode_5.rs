@@ -5,6 +5,7 @@
 //! The left half-pixel of each pixel shows the sub screen, the right one the main screen.
 //! HOFS still counts full pixels: each step scrolls by 2 half-pixels.
 //! Sprites, windows and mosaic are counted in full pixels: a 1x1 mosaic makes both half-pixels of a pixel show the left one.
+//! With interlace, BG y is counted in half-lines: field 0 shows the even ones, field 1 the odd ones, and VOFS counts half-lines.
 //! There is no main + sub color math: only the fixed color, added to both half-pixels.
 //! BG1 uses 8 palettes of 16 colors, BG2 8 palettes of 4 colors. Color 0 is transparent.
 //! BG3 is not drawn and there is no offset-per-tile in this mode.
@@ -345,6 +346,83 @@ mod tests {
         let r = render(&ppu);
         assert_eq!(fb_pixel(&r, 0, 0), red());
         assert_eq!(fb_pixel(&r, 128, 0), blue());
+    }
+
+    // ============================================================
+    // Interlace
+    // ============================================================
+
+    // BG1 with 16x8 tiles: tilemap row 0 is tile 0 (red), row 1 is tile 1 (blue).
+    // Interlace (SETINI bit 0) on, field `field`.
+    fn make_ppu_interlace(field: bool) -> PPU {
+        let mut ppu = make_ppu_mode5();
+        enable(&mut ppu, 0x01);
+        setup_bg1_tiles(&mut ppu, 0x0000);
+        for col in 0..32 {
+            ppu.vram.memory[BG1_MAP + 32 + col] = 0x0001;
+        }
+        ppu.write(0x2133, 0x01); // SETINI: interlace
+        ppu.frame = field as u64;
+        ppu
+    }
+
+    // BG y counts half-lines: scanline 4 reads BG y 8 (tilemap row 1), not 4.
+    #[test]
+    fn test_mode5_interlace_doubles_lines() {
+        let mut ppu = make_ppu_interlace(false);
+        assert_eq!(fb_pixel(&render_row(&ppu, 3), 0, 3), blue());
+
+        ppu.write(0x2133, 0x00); // no interlace: BG y 4
+        assert_eq!(fb_pixel(&render_row(&ppu, 3), 0, 3), red());
+    }
+
+    // Field 0 shows the even half-lines, field 1 the odd ones: scanline 1 reads BG y 2 or 3.
+    #[test]
+    fn test_mode5_interlace_field() {
+        for field in [false, true] {
+            let mut ppu = make_ppu_interlace(field);
+            ppu.vram.memory[BG1_CHR + 2] = 0x0000; // BG y 2 transparent
+
+            let expected = if field { red() } else { (0, 0, 0) };
+            assert_eq!(fb_pixel(&render(&ppu), 0, 0), expected, "field {field}");
+        }
+    }
+
+    // VOFS counts half-lines: VOFS 6 moves scanline 1 (BG y 2) to BG y 8, tilemap row 1.
+    #[test]
+    fn test_mode5_interlace_vofs_half_lines() {
+        let mut ppu = make_ppu_interlace(false);
+        ppu.write(0x210E, 0x06);
+        ppu.write(0x210E, 0x00);
+
+        assert_eq!(fb_pixel(&render(&ppu), 0, 0), blue());
+    }
+
+    // A 32x32 map of 16x8 tiles is 256 half-lines tall: scanline 128 (BG y 256) wraps to row 0.
+    #[test]
+    fn test_mode5_interlace_map_wraps() {
+        let mut ppu = make_ppu_interlace(false);
+        for col in 0..32 {
+            ppu.vram.memory[BG1_MAP + 31 * 32 + col] = 0x0001; // last row: blue
+        }
+
+        // Scanline 127 reads BG y 254 (last row), scanline 128 reads BG y 0.
+        assert_eq!(fb_pixel(&render_row(&ppu, 126), 0, 126), blue());
+        assert_eq!(fb_pixel(&render_row(&ppu, 127), 0, 127), red());
+    }
+
+    // Interlace does not change BG y outside BG hires.
+    #[test]
+    fn test_interlace_no_effect_outside_hires() {
+        let mut ppu = make_ppu_interlace(false);
+        ppu.write(0x2105, 0x01); // mode 1: BG1 4bpp, 8x8 tiles
+        for col in 0..32 {
+            ppu.vram.memory[BG1_MAP + 32 + col] = 0x0000; // row 1: tile 0 too
+        }
+
+        // Scanline 4: BG y 4, still tile 0 row 4.
+        ppu.vram.memory[BG1_CHR + 4] = 0x0000;
+        assert_eq!(fb_pixel(&render_row(&ppu, 3), 0, 3), (0, 0, 0));
     }
 
     // ============================================================
