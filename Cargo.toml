@@ -2,6 +2,7 @@
 name = "r-snes"
 version = "0.2.0"
 edition = "2024"
+rust-version = "1.95"
 description = "Cycle-accurate Super Nintendo emulator with sandboxed plugins"
 license = "MIT"
 authors = ["R-SNES Team <contact.rsnes@gmail.com>"]

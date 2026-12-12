@@ -33,23 +33,30 @@ To start using R-SNES, go to our [releases pages](https://github.com/r-snes/r-sn
 - Windows: .exe build
 - Debian-based linux distros (including Ubuntu, Linux Mint, Pop!_OS...): .deb package
 - Fedora-based linux distros (including Bazzite): .rpm package
-- Nix on linux: nix package available in our flake (`nix run 'github:r-snes/r-snes?ref=v0.1.0'`, or any other version you'd like)
+- Nix on linux: nix package available in our flake (`nix run 'github:r-snes/r-snes?ref=<version>'`, replacing `<version>` with any release tag, for example `v0.2.0`)
 
 For now, R-SNES isn't available in any public package repository, but feel free to request it to be added. MacOS support is unknown, we've not tested it, feel free to try a manual install and report to us.
 If you have any trouble installing R-SNES, or want to discuss platform compatibility or integration in package repositories, please open a [discussion](https://github.com/r-snes/r-snes/discussions) about it.
 
 Then, the [getting started guide](https://r-snes.github.io/r-snes/book/getting-started.html) explains how to launch a game, and lists the [controls](https://r-snes.github.io/r-snes/book/controls.html).
 
-### Manual install/build
+### Building from source
 
-You can also manually build from source:
+You will need:
 
-For this, you will need a local install of the Rust toolchain, including `cargo` and `rustc`. Building should be as simple as getting a local copy of the source code and then running `cargo build --release` from the project root.
+- **Rust 1.95 or newer**, installed with [rustup](https://www.rust-lang.org/tools/install) (run `rustup update` if yours is older);
+- **SDL2** development files: `libsdl2-dev` on Debian/Ubuntu, `SDL2-devel` on Fedora. On Windows, SDL2 is compiled automatically, but you need [CMake](https://cmake.org/download/).
 
-You may need some system dependencies:
+Then:
 
-- SDL2
-- Basic system-specific desktop libraries (for example, `libX11` and `libxkbcommon` on Linux)
+```sh
+git clone https://github.com/r-snes/r-snes.git
+cd r-snes
+cargo build --release     # the emulator ends up in target/release/
+cargo test --workspace    # optional: run the tests
+```
+
+The **[step-by-step build guide](https://r-snes.github.io/r-snes/book/getting-started.html#from-source)** has the exact commands for each system and what to do if the build fails.
 
 ## Project structure
 
