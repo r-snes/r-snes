@@ -5,11 +5,7 @@
 [![Website](https://img.shields.io/website?url=https%3A%2F%2Fr-snes.github.io%2Fr-snes%2F)](https://r-snes.github.io/r-snes/)
 [![GitHub License](https://img.shields.io/github/license/r-snes/r-snes?color=blue)](LICENSE)
 
-R-SNES aims to be a decently fast and very accurate SNES emulator, while staying easy to understand as per modern coding standards.
-
-> [!NOTE]
-> For now, this is still a work in progress. We're able to run commercial games with no crashes, partially working graphics (some rendering features and effects are still missing), and working game sound.
-> The [plugin system](#plugins) is functional, with several modules already implemented: RAM manipulation, CPU, PPU, display, and file read/write.
+R-SNES aims to be a decently fast and very accurate SNES emulator, extensible with [sandboxed Lua plugins](#plugins), while staying easy to understand as per modern coding standards.
 
 ## Project purpose
 
@@ -25,6 +21,12 @@ Of course, plugins being able to do so much can cause risks since they might spr
 For that, we require plugins to describe what permissions they require, and prompt the user to confirm that they do intend to grant said permissions to the plugin before running it, so they can at least raise an eyebrow if some plugin requires access to their files if it doesn't seem like it needs it.
 
 If you want to try writing plugins yourself, follow our [first plugin tutorial](https://r-snes.github.io/r-snes/book/first-plugin.html), then check out the [plugin API documentation](https://r-snes.github.io/r-snes/book/plugin-api.html). If you have any question or suggestion about this documentation, plugins in general (or anything else), feel free to [open a discussion about it](https://github.com/r-snes/r-snes/discussions).
+
+### What R-SNES does not do
+
+- **It doesn't come with any game.** R-SNES includes no ROM, BIOS or firmware: you need your own ROM files, which you must be legally allowed to use (see our [legal notice](LEGAL.md)).
+- **It doesn't support most cartridge add-on chips yet.** Some games relied on extra chips inside their cartridge (Super FX, SA-1, DSP-1…). Only the OBC1 is emulated so far; for the other chips, R-SNES shows an "unsupported coprocessor" warning and the game may not run correctly.
+- **It doesn't render every game perfectly yet.** Some graphics features and effects are still missing.
 
 ## Installing
 
@@ -79,3 +81,15 @@ You can also help by [reporting bugs](https://github.com/r-snes/r-snes/issues), 
 ## License
 
 R-SNES is released under the [MIT license](LICENSE). It doesn't include any ROM, BIOS or firmware: see our [legal notice](LEGAL.md).
+
+## Contributors
+
+Thanks to everyone who contributed to R-SNES!
+
+<a href="https://github.com/ClementBaziret" title="ClementBaziret (core team)"><img src="https://github.com/ClementBaziret.png?size=64" width="64" alt="ClementBaziret"></a>
+<a href="https://github.com/C0Florent" title="C0Florent (core team)"><img src="https://github.com/C0Florent.png?size=64" width="64" alt="C0Florent"></a>
+<a href="https://github.com/Tholarr" title="Tholarr (core team)"><img src="https://github.com/Tholarr.png?size=64" width="64" alt="Tholarr"></a>
+<a href="https://github.com/tibaudlemaout" title="tibaudlemaout (core team)"><img src="https://github.com/tibaudlemaout.png?size=64" width="64" alt="tibaudlemaout"></a>
+<a href="https://github.com/shubhambhar007" title="shubhambhar007: emulator reset (#273)"><img src="https://github.com/shubhambhar007.png?size=64" width="64" alt="shubhambhar007"></a>
+<a href="https://github.com/qntfrd" title="qntfrd: colour comments fix (#116)"><img src="https://github.com/qntfrd.png?size=64" width="64" alt="qntfrd"></a>
+<a href="https://github.com/Bilelkihal" title="Bilelkihal: bug report on plugin file permissions (#312)"><img src="https://github.com/Bilelkihal.png?size=64" width="64" alt="Bilelkihal"></a>
