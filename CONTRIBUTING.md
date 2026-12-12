@@ -136,6 +136,8 @@ Since pull requests are squash-merged, **your PR title is used as the default co
 4. The PR is reviewed. Anyone is welcome to review pull requests and leave comments, but only approvals from [core team](#core-team) members count: a PR needs **2 core team approvals** before it can be merged.
 5. Once approved, the PR is **squashed and merged** by a core team member.
 
+**Response time:** we aim to reply to issues and pull requests as fast as possible, and at most within 2 to 3 business days.
+
 Squash-merging keeps the history of `main` short and readable: one commit per PR. The detailed commit history remains available on the PR itself if you need to dig into how a change was built.
 
 ---
