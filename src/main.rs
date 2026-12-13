@@ -404,6 +404,10 @@ struct Cli {
     #[cfg(feature = "plugins")]
     #[arg(long, value_name = "PLUGIN.lua")]
     pub load_plugin_noconfirm: Option<PathBuf>,
+
+    /// Disable logging altogether
+    #[arg(long, default_value_t = false)]
+    pub no_log: bool,
 }
 
 fn main() -> Result<(), String> {
@@ -425,6 +429,11 @@ fn main() -> Result<(), String> {
         None => None,
         Some(rom_path) => Some(RSnesCore::load_rom(&rom_path).map_err(|e| e.to_string())?),
     };
+
+    if !cli.no_log {
+        env_logger::init_from_env(env_logger::Env::new().filter("RSNES_LOG").write_style("RSNES_LOG_STYLE"));
+        log::info!("Running with logging enabled");
+    }
 
     cfg_select! {
         feature = "plugins" => gui_loop(
