@@ -65,7 +65,8 @@ mod tests {
     use crate::ppu::PPU;
     use crate::rendering::renderer::Renderer;
     use crate::test_utils::{
-        fb_half_pixel, fb_pixel, fill_tilemap, set_color, setup_sprite_at_origin,
+        fb_half_line_pixel, fb_half_pixel, fb_pixel, fill_tilemap, set_color,
+        setup_sprite_at_origin,
     };
 
     // ============================================================
@@ -353,7 +354,8 @@ mod tests {
     // ============================================================
 
     // BG1 with 16x8 tiles: tilemap row 0 is tile 0 (red), row 1 is tile 1 (blue).
-    // Interlace (SETINI bit 0) on, field `field`.
+    // Interlace (SETINI bit 0) on, field `field`: framebuffer row y is drawn on half-line
+    // 2y in field 0, 2y + 1 in field 1.
     fn make_ppu_interlace(field: bool) -> PPU {
         let mut ppu = make_ppu_mode5();
         enable(&mut ppu, 0x01);
@@ -370,7 +372,7 @@ mod tests {
     #[test]
     fn test_mode5_interlace_doubles_lines() {
         let mut ppu = make_ppu_interlace(false);
-        assert_eq!(fb_pixel(&render_row(&ppu, 3), 0, 3), blue());
+        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 3), 0, 6), blue());
 
         ppu.write(0x2133, 0x00); // no interlace: BG y 4
         assert_eq!(fb_pixel(&render_row(&ppu, 3), 0, 3), red());
@@ -384,7 +386,12 @@ mod tests {
             ppu.vram.memory[BG1_CHR + 2] = 0x0000; // BG y 2 transparent
 
             let expected = if field { red() } else { (0, 0, 0) };
-            assert_eq!(fb_pixel(&render(&ppu), 0, 0), expected, "field {field}");
+            let r = render(&ppu);
+            assert_eq!(
+                fb_half_line_pixel(&r, 0, field as usize),
+                expected,
+                "field {field}"
+            );
         }
     }
 
@@ -395,7 +402,7 @@ mod tests {
         ppu.write(0x210E, 0x06);
         ppu.write(0x210E, 0x00);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), blue());
+        assert_eq!(fb_half_line_pixel(&render(&ppu), 0, 0), blue());
     }
 
     // A 32x32 map of 16x8 tiles is 256 half-lines tall: scanline 128 (BG y 256) wraps to row 0.
@@ -407,8 +414,8 @@ mod tests {
         }
 
         // Scanline 127 reads BG y 254 (last row), scanline 128 reads BG y 0.
-        assert_eq!(fb_pixel(&render_row(&ppu, 126), 0, 126), blue());
-        assert_eq!(fb_pixel(&render_row(&ppu, 127), 0, 127), red());
+        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 126), 0, 252), blue());
+        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 127), 0, 254), red());
     }
 
     // Interlace does not change BG y outside BG hires.
@@ -422,7 +429,7 @@ mod tests {
 
         // Scanline 4: BG y 4, still tile 0 row 4.
         ppu.vram.memory[BG1_CHR + 4] = 0x0000;
-        assert_eq!(fb_pixel(&render_row(&ppu, 3), 0, 3), (0, 0, 0));
+        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 3), 0, 6), (0, 0, 0));
     }
 
     // ============================================================

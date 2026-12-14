@@ -5,6 +5,8 @@
 //! Force blank outputs black and INIDISP brightness is applied to every pixel.
 //! The framebuffer is 512 half-pixels wide: outside hires, both halves of a pixel are the same.
 //! In hires, the left half-pixel shows the sub screen and the right one the main screen.
+//! It is 448 half-lines tall: without interlace, both half-lines of a line are the same.
+//! With interlace, field 0 draws the even half-lines and field 1 the odd ones, the other half-lines keep the previous field.
 //! It is double-buffered: the PPU writes to the back buffer,
 //! the GUI reads the front one.
 
@@ -13,7 +15,7 @@ use crate::ppu::PPU;
 use crate::vram::RawVRAM;
 
 /// Raw byte array of the framebuffer in RGB888
-pub type RawFramebuffer = [u8; FRAMEBUFFER_WIDTH * SCREEN_HEIGHT * 3];
+pub type RawFramebuffer = [u8; FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT * 3];
 
 // ============================================================
 // Z-order (priority) scale. Higher = closer to the front.
@@ -217,8 +219,8 @@ impl Renderer {
     /// Creates a renderer with black buffers.
     pub fn new() -> Self {
         Self {
-            framebuffer: Box::new([0; FRAMEBUFFER_WIDTH * SCREEN_HEIGHT * 3]),
-            presented: Box::new([0; FRAMEBUFFER_WIDTH * SCREEN_HEIGHT * 3]),
+            framebuffer: Box::new([0; FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT * 3]),
+            presented: Box::new([0; FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT * 3]),
             main_line: Self::blank_line(),
             sub_line: Self::blank_line(),
         }
@@ -232,6 +234,7 @@ impl Renderer {
     /// Swaps the back and front buffers, making the last rendered frame visible.
     pub fn swap_buffers(&mut self) {
         std::mem::swap(&mut self.framebuffer, &mut self.presented);
+        self.framebuffer.copy_from_slice(&self.presented[..]);
     }
 
     /// Returns the front buffer (last complete frame).
@@ -243,7 +246,7 @@ impl Renderer {
     pub fn render_scanline(&mut self, ppu: &PPU, y: usize) {
         // Hardware force blank: output black
         if ppu.force_blank() {
-            self.render_full_black(y);
+            self.render_full_black(ppu, y);
             return;
         }
 
@@ -585,6 +588,7 @@ impl Renderer {
         };
 
         let hires = ppu.regs.bg_hires();
+        let row = Self::half_line(ppu, y);
 
         for x in 0..SCREEN_WIDTH {
             let main = self.main_line[x];
@@ -614,9 +618,9 @@ impl Renderer {
                 };
 
                 let (r, g, b) = Self::apply_brightness(left, brightness);
-                self.set_pixel(2 * x, y, r, g, b);
+                self.set_pixel(2 * x, row, r, g, b);
                 let (r, g, b) = Self::apply_brightness(right, brightness);
-                self.set_pixel(2 * x + 1, y, r, g, b);
+                self.set_pixel(2 * x + 1, row, r, g, b);
                 continue;
             }
 
@@ -634,8 +638,25 @@ impl Renderer {
             };
 
             let (r, g, b) = Self::apply_brightness(out, brightness);
-            self.set_pixel(2 * x, y, r, g, b);
-            self.set_pixel(2 * x + 1, y, r, g, b);
+            self.set_pixel(2 * x, row, r, g, b);
+            self.set_pixel(2 * x + 1, row, r, g, b);
+        }
+
+        self.finish_line(ppu, y);
+    }
+
+    // Half-line where framebuffer row `y` is drawn. With interlace, field 0 draws the even half-lines and field 1 the odd ones, which puts field 1 half a line lower.
+    fn half_line(ppu: &PPU, y: usize) -> usize {
+        2 * y + (ppu.interlace() && ppu.field()) as usize
+    }
+
+    // Without interlace, copies the first half-line of row `y` to the second one.
+    // With interlace, the other half-line keeps the previous field.
+    fn finish_line(&mut self, ppu: &PPU, y: usize) {
+        if !ppu.interlace() {
+            let len = FRAMEBUFFER_WIDTH * 3;
+            let start = 2 * y * len;
+            self.framebuffer.copy_within(start..start + len, start + len);
         }
     }
 
@@ -705,7 +726,8 @@ impl Renderer {
         (r8, g8, b8)
     }
 
-    /// Writes an RGB half-pixel to the back buffer at column `x` (0-511), ignoring the z-buffer.
+    /// Writes an RGB half-pixel to the back buffer at column `x` (0-511) and half-line `y`
+    /// (0-447), ignoring the z-buffer.
     pub fn set_pixel(&mut self, x: usize, y: usize, r: u8, g: u8, b: u8) {
         let index = (y * FRAMEBUFFER_WIDTH + x) * 3;
         self.framebuffer[index] = r;
@@ -713,10 +735,12 @@ impl Renderer {
         self.framebuffer[index + 2] = b;
     }
 
-    fn render_full_black(&mut self, y: usize) {
+    fn render_full_black(&mut self, ppu: &PPU, y: usize) {
+        let row = Self::half_line(ppu, y);
         for x in 0..FRAMEBUFFER_WIDTH {
-            self.set_pixel(x, y, 0, 0, 0);
+            self.set_pixel(x, row, 0, 0, 0);
         }
+        self.finish_line(ppu, y);
     }
 }
 
@@ -724,7 +748,7 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::ppu::PPU;
-    use crate::test_utils::{fb_half_pixel, fb_pixel, fill_tilemap, set_color};
+    use crate::test_utils::{fb_dot, fb_half_pixel, fb_pixel, fill_tilemap, set_color};
 
     // Mode 1 z-order of low priority BG1 and BG2 tiles.
     const BG1_LOW: Priority = Priority::new(8);
@@ -1068,6 +1092,92 @@ mod tests {
         assert_eq!(fb_half_pixel(&r, 1, 0), red);
         assert_eq!(fb_half_pixel(&r, 2, 0), (0, 0, 0));
         assert_eq!(fb_half_pixel(&r, 3, 0), (0, 0, 0));
+    }
+
+    // ============================================================
+    // Half-lines and interlace
+    // ============================================================
+
+    // Without interlace, a line fills its 2 half-lines: 2y and 2y + 1.
+    #[test]
+    fn test_line_fills_both_half_lines() {
+        let mut r = Renderer::new();
+        let mut ppu = make_ppu();
+        set_color(&mut ppu, 0, 0x001F); // red backdrop
+        r.render_scanline(&ppu, 3);
+
+        let red = Renderer::apply_brightness(0x001F, 15);
+        assert_eq!(fb_dot(&r, 0, 6), red);
+        assert_eq!(fb_dot(&r, 0, 7), red);
+        assert_eq!(fb_dot(&r, 0, 8), (0, 0, 0));
+    }
+
+    // With interlace, field 0 draws only the even half-line and field 1 only the odd one.
+    // The other half-line is left as it was.
+    #[test]
+    fn test_interlace_draws_one_half_line() {
+        let red = Renderer::apply_brightness(0x001F, 15);
+        for (field, drawn, kept) in [(false, 6, 7), (true, 7, 6)] {
+            let mut r = Renderer::new();
+            r.framebuffer.fill(0xFF);
+            let mut ppu = make_ppu();
+            set_color(&mut ppu, 0, 0x001F);
+            ppu.write(0x2133, 0x01); // SETINI: interlace
+            ppu.frame = field as u64;
+            r.render_scanline(&ppu, 3);
+
+            assert_eq!(fb_dot(&r, 0, drawn), red, "field {field}");
+            assert_eq!(fb_dot(&r, 0, kept), (0xFF, 0xFF, 0xFF), "field {field}");
+        }
+    }
+
+    // Force blank with interlace only blanks the half-line of the current field.
+    #[test]
+    fn test_interlace_force_blank_one_half_line() {
+        let mut r = Renderer::new();
+        r.framebuffer.fill(0xFF);
+        let mut ppu = make_ppu_with_mode(1, true, 15);
+        ppu.write(0x2133, 0x01); // SETINI: interlace
+        ppu.frame = 1;
+        r.render_scanline(&ppu, 0);
+
+        assert_eq!(fb_dot(&r, 0, 0), (0xFF, 0xFF, 0xFF));
+        assert_eq!(fb_dot(&r, 0, 1), (0, 0, 0));
+    }
+
+    // After a swap, the back buffer starts as a copy of the presented frame.
+    #[test]
+    fn test_swap_copies_presented_frame() {
+        let mut r = Renderer::new();
+        r.framebuffer.fill(0x42);
+        r.swap_buffers();
+
+        assert!(r.presented.iter().all(|&b| b == 0x42));
+        assert!(r.framebuffer.iter().all(|&b| b == 0x42));
+    }
+
+    // Two interlaced frames are woven: field 0 on the even half-lines, field 1 on the odd ones.
+    #[test]
+    fn test_interlace_fields_weave() {
+        let mut r = Renderer::new();
+        let mut ppu = make_ppu();
+        ppu.write(0x2133, 0x01); // SETINI: interlace
+
+        set_color(&mut ppu, 0, 0x001F); // field 0: red
+        r.render_scanline(&ppu, 0);
+        r.swap_buffers();
+
+        ppu.frame = 1;
+        set_color(&mut ppu, 0, 0x7C00); // field 1: blue
+        r.render_scanline(&ppu, 0);
+        r.swap_buffers();
+
+        let at = |row: usize| {
+            let i = row * FRAMEBUFFER_WIDTH * 3;
+            (r.presented[i], r.presented[i + 1], r.presented[i + 2])
+        };
+        assert_eq!(at(0), Renderer::apply_brightness(0x001F, 15));
+        assert_eq!(at(1), Renderer::apply_brightness(0x7C00, 15));
     }
 
     // ============================================================

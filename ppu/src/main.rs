@@ -170,7 +170,7 @@ fn main() {
         .create_texture_streaming(
             PixelFormatEnum::RGB24,
             FRAMEBUFFER_WIDTH as u32,
-            SCREEN_HEIGHT as u32,
+            FRAMEBUFFER_HEIGHT as u32,
         )
         .unwrap();
 

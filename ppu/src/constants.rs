@@ -11,6 +11,8 @@ pub const SCREEN_WIDTH: usize = 256;
 pub const FRAMEBUFFER_WIDTH: usize = SCREEN_WIDTH * 2;
 /// Screen height in pixels (without overscan).
 pub const SCREEN_HEIGHT: usize = 224;
+/// Framebuffer height: each screen line is 2 half-lines, for interlace.
+pub const FRAMEBUFFER_HEIGHT: usize = SCREEN_HEIGHT * 2;
 
 /// Master cycles per scanline (NTSC).
 pub const MASTER_CYCLES_PER_SCANLINE: u32 = 1364;
