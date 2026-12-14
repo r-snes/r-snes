@@ -431,7 +431,17 @@ fn main() -> Result<(), String> {
     };
 
     if !cli.no_log {
-        env_logger::init_from_env(env_logger::Env::new().filter("RSNES_LOG").write_style("RSNES_LOG_STYLE"));
+        let mut logger = env_logger::Builder::new();
+
+        logger.filter_level(log::LevelFilter::Warn);
+        logger.format_source_path(true);
+        logger.parse_env(
+            env_logger::Env::new()
+                .filter("RSNES_LOG")
+                .write_style("RSNES_LOG_STYLE"),
+        );
+
+        logger.init();
         log::info!("Running with logging enabled");
     }
 
