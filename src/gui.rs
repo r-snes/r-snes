@@ -292,7 +292,7 @@ impl Gui {
         controller_subsystem.set_event_state(true);
         let controller = (0..controller_subsystem.num_joysticks().unwrap_or(0))
             .find_map(|i| controller_subsystem.open(i).ok());
-        println!(
+        log::info!(
             "Controller: {} joystick(s) found, opened: {}",
             controller_subsystem.num_joysticks().unwrap_or(0),
             controller.as_ref().map_or("none", |c| c.name().leak())
@@ -641,14 +641,14 @@ impl Gui {
 
             match &event {
                 SdlEvent::ControllerDeviceAdded { which, .. } => {
-                    println!("Controller added: index {which}");
+                    log::info!("Controller added: index {which}");
                     if self.controller.is_none() {
                         self.controller = self._controller_subsystem.open(*which).ok();
                     }
                     continue;
                 }
                 SdlEvent::ControllerDeviceRemoved { which, .. } => {
-                    println!("Controller removed: index {which}");
+                    log::info!("Controller removed: index {which}");
                     if self.controller.as_ref().is_some_and(|c| c.instance_id() == *which) {
                         self.controller = None;
                     }

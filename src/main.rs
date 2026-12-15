@@ -288,8 +288,8 @@ fn gui_emu_loop(
 
     let time = Instant::now();
     let program_duration = time.duration_since(exec_start).as_secs_f64();
-    println!("Game duration : {}", program_duration);
-    println!("Frame rate : {}", frame_nb as f64 / program_duration);
+    log::info!("Game duration : {}", program_duration);
+    log::info!("Frame rate : {}", frame_nb as f64 / program_duration);
 
     closing_ev
 }
@@ -402,11 +402,11 @@ struct Cli {
     /// A plugin to load at startup, **without any confirmation
     /// for requested permissions**
     #[cfg(feature = "plugins")]
-    #[arg(long, value_name = "PLUGIN.lua")]
+    #[cfg_attr(feature = "cli", arg(long, value_name = "PLUGIN.lua"))]
     pub load_plugin_noconfirm: Option<PathBuf>,
 
     /// Disable logging altogether
-    #[arg(long, default_value_t = false)]
+    #[cfg_attr(feature = "cli", arg(long, default_value_t = false))]
     pub no_log: bool,
 }
 
@@ -418,16 +418,11 @@ fn main() -> Result<(), String> {
                 // args() always contains at least the program name, so only
                 // warn when the user actually passed extra arguments
                 if std::env::args().len() > 1 {
-                    eprintln!("CLI feature disabled at compile time, CLI arguments are ignored");
+                    log::error!("CLI feature disabled at compile time, CLI arguments are ignored");
                 }
                 Cli::default()
             }
         }
-    };
-
-    let emu = match cli.rom {
-        None => None,
-        Some(rom_path) => Some(RSnesCore::load_rom(&rom_path).map_err(|e| e.to_string())?),
     };
 
     if !cli.no_log {
@@ -444,6 +439,17 @@ fn main() -> Result<(), String> {
         logger.init();
         log::info!("Running with logging enabled");
     }
+
+    // we have to defer this error log to after `cli` initialisation
+    // because a CLI flag might disable logs
+    if cfg!(not(feature = "cli")) && std::env::args().len() > 1 {
+        log::warn!("CLI feature disabled at compile time, CLI arguments are ignored");
+    }
+
+    let emu = match cli.rom {
+        None => None,
+        Some(rom_path) => Some(RSnesCore::load_rom(&rom_path).map_err(|e| e.to_string())?),
+    };
 
     cfg_select! {
         feature = "plugins" => gui_loop(
