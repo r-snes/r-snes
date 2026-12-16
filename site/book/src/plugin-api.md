@@ -188,7 +188,7 @@ For now, it only accepts a single action saved as `actions.default` which is bou
 Example:
 ```lua
 return {
-    permissions = { "ppu" },
+    permissions = { internal = { ppu = { "cgram" } } },
     actions = {
         default = function()
             -- write full bright red to CGRAM index 0
@@ -228,7 +228,7 @@ return {
 
 For now, only a single `on_interval` function can be registered, the ability to have several is tracked by https://github.com/r-snes/r-snes/issues/253.
 
-#### `auto_actions.on_instr`
+#### `autoactions.on_instr`
 
 `on_instr` runs the registered function on the start of each instruction executed by the CPU (about a million per second, varies depending on which instructions are run).
 
@@ -370,7 +370,7 @@ return {
                 files = {
                     ["filename1"] = <open_options>,
                     ["filename2"] = "all",
-                    ["filename3"], -- defaults to "all" like regular perm nodes
+                    "filename3", -- defaults to "all" like regular perm nodes
                 },
             },
         },
