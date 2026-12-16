@@ -31,7 +31,7 @@ use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
 use command::Command;
-use state::{GuiState, Notification, PickerContent, PickerEntry, SaveStatePicker};
+use state::{GuiState, PickerContent, PickerEntry, SaveStatePicker};
 
 #[cfg(feature = "plugins")]
 use plugins::plugin::Plugin;
@@ -367,8 +367,8 @@ impl Gui {
     }
 
     /// Shows a short message over the game for a moment.
-    pub fn notify(&mut self, text: impl Into<String>) {
-        self.state.notification = Some(Notification::new(text.into()));
+    pub fn notify(&mut self, text: impl ToString) {
+        self.state.notify(text);
     }
 
     /// Returns whether there's is a perm request open
