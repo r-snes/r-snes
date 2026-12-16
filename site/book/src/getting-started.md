@@ -89,8 +89,6 @@ The emulator ends up in `target/release/r-snes` (`r-snes.exe` on Windows). You c
 cargo test --workspace
 ```
 
-Contributors also measure code coverage; see the [testing policy](https://github.com/r-snes/r-snes/blob/main/CONTRIBUTING.md#testing-policy) in our contributing guide.
-
 #### If the build fails
 
 | What you see | What to do |
