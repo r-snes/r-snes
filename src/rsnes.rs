@@ -557,6 +557,8 @@ mod tests {
         rsnes.update();
         rsnes.cpu_master_cycles_to_wait = 0;
         rsnes.update();
+        // the write to WRAM is a slow access
+        assert_eq!(rsnes.cpu_master_cycles_to_wait, 8 - 1);
         rsnes.cpu_master_cycles_to_wait = 0;
 
         assert_eq!(rsnes.bus.wram.read(snes_addr!(0:0x1234)).0, 0x42);
