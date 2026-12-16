@@ -4,8 +4,8 @@
     "emulator_version": "0.2.0",
     "rom_checksum": 2135999264,
     "created_at": {
-      "secs_since_epoch": 1796312530,
-      "nanos_since_epoch": 901526100
+      "secs_since_epoch": 1797454750,
+      "nanos_since_epoch": 975017800
     }
   },
   "core": {
@@ -315,12 +315,12 @@
     },
     "renderer": {
       "framebuffer": {
-        "len": 344064,
-        "crc32": "10CAA65F"
+        "len": 688128,
+        "crc32": "510FDB67"
       },
       "presented": {
-        "len": 344064,
-        "crc32": "0E3D542A"
+        "len": 688128,
+        "crc32": "34074EA4"
       }
     },
     "apu": {
