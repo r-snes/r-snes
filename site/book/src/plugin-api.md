@@ -400,7 +400,7 @@ All "methods" on files objects from `rsnes.fs.files` are free functions, they sh
 | Method | Description |
 |:-------|:------------|
 | `read(mode)` | [Standard lua `read` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:read) **only `"a"` supported** | |
-| `write(contents, ...)` | [Standard lua `write` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:write) | |
+| `write(contents, ...)` | Like the [standard lua `write` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:write), but if writing fails it raises a Lua error (`failed to write to <path>: <reason>`) instead of returning `nil`. The arguments before the failing one are already written. Use `pcall` to catch the error. | |
 | `seek(origin, offset)` | [Standard lua `seek` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:seek) |
 | `truncate(size)` | Resizes the file on disk to the specified integer `size` using [`set_len`](https://doc.rust-lang.org/std/fs/struct.File.html#method.set_len) (which calls [`ftruncate`](https://linux.die.net/man/2/ftruncate)). Leaves the file cursor at its current position, you may want to call `file.seek("set", size)` to put at the cursor at the new end of file, or `file.seek("set")` (the default value of `offset` is 0) to place the cursor at the start of the file.
 | `clear()` | Shortcut for `file.truncate(0); file.seek("set")`
