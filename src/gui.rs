@@ -5,6 +5,8 @@ mod test_utils;
 pub mod widgets;
 
 use std::error::Error;
+#[cfg(not(tarpaulin_include))]
+use std::fmt::Display;
 use std::path::PathBuf;
 
 use egui_sdl2::canvas::EguiCanvas;
@@ -342,8 +344,9 @@ impl Gui {
     }
 
     /// Shows a short message over the game for a moment.
-    pub fn notify(&mut self, text: impl Into<String>) {
-        self.state.notification = Some(Notification::new(text.into()));
+    pub fn notify(&mut self, text: impl Display) {
+        self.state.notification = Some(Notification::new(text.to_string()));
+        log::info!("Notification: {text}")
     }
 
     /// Sets the SDL2 window title. Pass `None` to reset to the default.

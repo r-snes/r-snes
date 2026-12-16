@@ -117,6 +117,8 @@ fn gui_emu_loop(
 
     #[cfg(feature = "plugins")] plugin: Option<Plugin>,
 ) -> Option<RSnesEvent> {
+    log::info!("Starting emulation of {}", rsnes.bus.cart.header.title);
+
     let mut frame_nb = 0_u64;
     let exec_start = Instant::now();
 
@@ -357,8 +359,9 @@ fn gui_loop(
                         let (ev, new_plugin) = idle_exit;
                         // A freshly granted plugin replaces whatever we were holding;
                         // neither has been injected/init'd yet, so nothing to run_exit.
-                        if new_plugin.is_some() {
-                            plugin = new_plugin;
+                        if let Some(p) = new_plugin {
+                            log::info!("Successfully loaded plugin {:?}", p.path);
+                            plugin = Some(p);
                         }
                         ev
                     }
