@@ -301,20 +301,25 @@ impl RSnesCore {
                     ret.set_field(
                         ctx,
                         "write",
-                        Callback::from_fn(ctx.mutation(), move |_ctx, _, mut stack| {
+                        Callback::from_fn(ctx.mutation(), move |ctx, _, mut stack| {
                             let mut file_mut = write_clone.borrow_mut();
 
                             stack[..].reverse();
                             while let Some(value) = stack.pop_back() {
-                                match value {
-                                    Value::String(s) => file_mut.write_all(s.as_bytes()).unwrap(),
+                                let res = match value {
+                                    Value::String(s) => file_mut.write_all(s.as_bytes()),
                                     Value::Integer(i) => {
-                                        file_mut.write_all(i.to_string().as_bytes()).unwrap()
+                                        file_mut.write_all(i.to_string().as_bytes())
                                     }
                                     Value::Number(f) => {
-                                        file_mut.write_all(f.to_string().as_bytes()).unwrap()
+                                        file_mut.write_all(f.to_string().as_bytes())
                                     }
-                                    _ => {}
+                                    _ => Ok(()),
+                                };
+                                if let Err(e) = res {
+                                    return Err(piccolo::Error::Lua(LuaError(
+                                        format!("failed to write to file: {e}").into_value(ctx),
+                                    )));
                                 }
                             }
                             Ok(CallbackReturn::Return)
@@ -779,6 +784,61 @@ mod test {
         let RSnesCore { bus, ppu, apu, .. } = emu_mut.deref_mut();
         assert_eq!(bus.read(snes_addr!(0x7F:0x1234), ppu, apu).0, 0x66);
         assert_eq!(bus.read(snes_addr!(0x7F:0x1235), ppu, apu).0, 0x35);
+    }
+
+    /// Builds a plugin with the given file permissions and `init` body, then
+    /// injects the emulator callbacks into it
+    fn file_plugin(files_perm: &str, init: &str) -> Plugin {
+        let core = Rc::new(RefCell::new(TestRsnesCore::new().0));
+        let mut plugin = Plugin::load_from_raw(
+            format!(
+                r#"
+                return {{
+                    permissions = {{
+                        external = {{ filesystem = {{ files = {{ {files_perm} }} }} }},
+                    }},
+                    init = function() {init} end,
+                }}
+                "#
+            )
+            .as_bytes(),
+            None,
+        )
+        .unwrap();
+
+        RSnesCore::inject_into_lua(&core, &mut plugin);
+        plugin
+    }
+
+    #[test]
+    fn file_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.txt");
+        let path_str = format!("{:?}", path.to_str().unwrap());
+
+        let mut plugin = file_plugin(
+            &format!(r#"[{path_str}] = {{ mode = "truncate", create = true }}"#),
+            &format!(r#"rsnes.fs.files[{path_str}].write("abc", 12, 1.5)"#),
+        );
+        plugin.run_init().unwrap();
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "abc121.5");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn file_write_io_error_is_lua_error() {
+        // writing to /dev/full always fails with ENOSPC
+        let mut plugin = file_plugin(
+            r#"["/dev/full"] = { mode = "start" }"#,
+            r#"rsnes.fs.files["/dev/full"].write("data")"#,
+        );
+
+        let err = plugin.run_init().unwrap_err();
+        assert!(
+            err.to_string().contains("failed to write to file"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
