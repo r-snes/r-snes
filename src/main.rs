@@ -152,7 +152,7 @@ fn gui_emu_loop(
     let closing_ev = 'emu_loop: loop {
         let frame_start = Instant::now();
 
-        let pause_when = gui.config().general.pause_when.0;
+        let pause_when = gui.config().general.pause_when;
         // Emulation stands still while a pause condition is met.
         // The last frame stays on screen, and the device is paused with its
         // queue intact, so resuming picks up exactly where the sound left off.
