@@ -446,14 +446,18 @@ fn main() -> Result<(), String> {
         log::warn!("CLI feature disabled at compile time, CLI arguments are ignored");
     }
 
-    let emu = match cli.rom {
+    let emu = match cli.rom.as_ref().map(|path| (path, RSnesCore::load_rom(path))) {
+        Some((path, Err(e))) => {
+            log::error!("Error loading ROM provided from CLI path {path:?}: {e}");
+            std::process::exit(1)
+        }
+        Some((_, Ok(core))) => Some(core),
         None => None,
-        Some(rom_path) => Some(RSnesCore::load_rom(&rom_path).map_err(|e| e.to_string())?),
     };
 
     cfg_select! {
         feature = "plugins" => {
-            let plugin = match cli.load_plugin_noconfirm.as_ref().map(|path| (path, Plugin::load_from_file(&path))) {
+            let plugin = match cli.load_plugin_noconfirm.as_ref().map(|path| (path, Plugin::load_from_file(path))) {
                 Some((path, Err(e))) => {
                     log::error!("Error loading plugin provided from CLI path {path:?}: {e}");
                     std::process::exit(1);
