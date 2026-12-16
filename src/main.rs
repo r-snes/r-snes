@@ -30,7 +30,6 @@ use crate::{
 #[cfg(feature = "cli")]
 use clap::Parser;
 
-use common::bool_combinators::or;
 #[cfg(feature = "plugins")]
 use plugins::plugin::Plugin;
 use std::{
@@ -164,7 +163,7 @@ fn gui_emu_loop(
         // Emulation stands still while a pause condition is met.
         // The last frame stays on screen, and the device is paused with its
         // queue intact, so resuming picks up exactly where the sound left off.
-        let running = !or([
+        let running = ![
             paused,
             gui.navbar_open() && pause_when.contains(config::GuiContext::Navbar),
             #[cfg(feature = "plugins")]
@@ -173,7 +172,8 @@ fn gui_emu_loop(
             gui.pending_error_popup() && pause_when.contains(config::GuiContext::ErrorPopup),
             gui.save_state_picker_open() && pause_when.contains(config::GuiContext::SaveState),
             gui.config_info_open() && pause_when.contains(config::GuiContext::ConfigInfo),
-        ]);
+        ]
+        .contains(&true);
 
         audio.set_running(gui, running);
 
