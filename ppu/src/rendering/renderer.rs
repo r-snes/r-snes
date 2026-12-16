@@ -219,11 +219,20 @@ impl Renderer {
     /// Creates a renderer with black buffers.
     pub fn new() -> Self {
         Self {
-            framebuffer: Box::new([0; FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT * 3]),
-            presented: Box::new([0; FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT * 3]),
+            framebuffer: Self::black_framebuffer(),
+            presented: Self::black_framebuffer(),
             main_line: Self::blank_line(),
             sub_line: Self::blank_line(),
         }
+    }
+
+    // Allocated on the heap through a Vec: `Box::new([0; N])` builds the array on the stack
+    // first, and 2 framebuffers overflow the 1 MB stack of a Windows debug build.
+    fn black_framebuffer() -> Box<RawFramebuffer> {
+        vec![0; size_of::<RawFramebuffer>()]
+            .into_boxed_slice()
+            .try_into()
+            .expect("the vec has the size of a framebuffer")
     }
 
     /// A scanline buffer filled with backdrop pixels.
@@ -829,6 +838,18 @@ mod tests {
     fn test_new_initial_state() {
         let renderer = Renderer::new();
         assert!(renderer.framebuffer.iter().all(|&b| b == 0));
+    }
+
+    // Works on a 64 KB stack: the framebuffers are not built on the stack.
+    #[test]
+    fn test_new_does_not_use_the_stack() {
+        let renderer = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(Renderer::new)
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(renderer.presented.iter().all(|&b| b == 0));
     }
 
     // ============================================================
