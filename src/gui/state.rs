@@ -283,8 +283,8 @@ impl GuiState {
         open
     }
 
-    pub fn notify(&mut self, msg: String) {
-        self.notification = Some(Notification::new(msg))
+    pub fn notify(&mut self, msg: impl ToString) {
+        self.notification = Some(Notification::new(msg.to_string()))
     }
 }
 

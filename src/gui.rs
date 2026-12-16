@@ -7,7 +7,6 @@ pub mod widgets;
 
 use std::error::Error;
 #[cfg(not(tarpaulin_include))]
-use std::fmt::Display;
 use std::io::Write;
 #[cfg(not(tarpaulin_include))]
 use std::path::PathBuf;
@@ -32,7 +31,7 @@ use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
 use command::Command;
-use state::{GuiState, Notification, PickerContent, PickerEntry, SaveStatePicker};
+use state::{GuiState, PickerContent, PickerEntry, SaveStatePicker};
 
 #[cfg(feature = "plugins")]
 use plugins::plugin::Plugin;
@@ -368,9 +367,10 @@ impl Gui {
     }
 
     /// Shows a short message over the game for a moment.
-    pub fn notify(&mut self, text: impl Display) {
-        self.state.notification = Some(Notification::new(text.to_string()));
-        log::info!("Notification: {text}")
+    pub fn notify(&mut self, text: impl ToString) {
+        let text = text.to_string();
+        log::info!("Notification: {text}");
+        self.state.notify(text);
     }
 
     /// Returns whether there's is a perm request open
