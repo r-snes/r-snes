@@ -192,7 +192,8 @@ impl RSnesCore {
         let irq = self.bus.io.timeup_flag() || self.bus.cart.chip_irq();
         match self.cpu.cycle_with_irqb(!irq) {
             CycleResult::Internal => {
-                self.cpu_master_cycles_to_wait = 6; // TODO : Confirm internal cpu cycle is 6 master cycles
+                // This master cycle is the first of the 6 the internal cycle takes
+                self.cpu_master_cycles_to_wait = 6 - 1;
             }
             CycleResult::Read => {
                 let addr = *self.cpu.addr_bus();
@@ -200,8 +201,8 @@ impl RSnesCore {
 
                 self.cpu.data_bus = byte;
 
-                // Default to 6 cycles for now
-                self.cpu_master_cycles_to_wait = speed.cycles();
+                // This master cycle is the first of the access
+                self.cpu_master_cycles_to_wait = speed.cycles() - 1;
             }
             CycleResult::Write => {
                 let addr = *self.cpu.addr_bus();
@@ -209,8 +210,8 @@ impl RSnesCore {
 
                 let speed = self.bus.write(addr, byte, &mut self.ppu, &mut self.apu);
 
-                // Default to 6 cycles for now
-                self.cpu_master_cycles_to_wait = speed.cycles();
+                // This master cycle is the first of the access
+                self.cpu_master_cycles_to_wait = speed.cycles() - 1;
             }
         }
     }
@@ -488,6 +489,28 @@ mod tests {
 
     use crate::test_utils::*;
 
+    /// A NOP in SlowROM is an 8 cycle opcode fetch then a 6 cycle internal
+    /// cycle: 14 master cycles, not one more per CPU cycle.
+    #[test]
+    fn nop_takes_14_master_cycles() {
+        let mut rsnes = TestRsnesCore::new();
+        let reset_addr = bus::cartridge::Cartridge::get_lorom_offset(snes_addr!(0:0xFFFC)).unwrap();
+        rsnes.bus.cart.rom[reset_addr] = 0x00;
+        rsnes.bus.cart.rom[reset_addr + 1] = 0x80;
+        for b in &mut rsnes.bus.cart.rom[..0x4000] {
+            *b = 0xEA;
+        }
+        // Let the reset sequence finish and reach the NOP slide.
+        while rsnes.cpu.regs().PC < 0x8010 {
+            rsnes.update();
+        }
+        let (pc0, mc0) = (rsnes.cpu.regs().PC, rsnes.master_cycles);
+        while rsnes.cpu.regs().PC < pc0 + 1000 {
+            rsnes.update();
+        }
+        assert_eq!(rsnes.master_cycles - mc0, 1000 * 14);
+    }
+
     #[test]
     fn test_cpu_update_function() {
         let mut rsnes = TestRsnesCore::new();
@@ -504,7 +527,7 @@ mod tests {
         rsnes.bus.cart.rom[5] = 0x12;
 
         rsnes.update();
-        assert_eq!(rsnes.cpu_master_cycles_to_wait, 8);
+        assert_eq!(rsnes.cpu_master_cycles_to_wait, 8 - 1);
         rsnes.cpu_master_cycles_to_wait = 0;
         rsnes.update();
         assert_eq!(rsnes.cpu.regs().PC, 0);
