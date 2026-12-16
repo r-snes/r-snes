@@ -416,16 +416,7 @@ struct Cli {
 fn main() -> Result<(), String> {
     let cli = cfg_select! {
         feature = "cli" => Cli::parse(),
-        _ => {
-            {
-                // args() always contains at least the program name, so only
-                // warn when the user actually passed extra arguments
-                if std::env::args().len() > 1 {
-                    log::error!("CLI feature disabled at compile time, CLI arguments are ignored");
-                }
-                Cli::default()
-            }
-        }
+        _ => Cli::default(),
     };
 
     if !cli.no_log {
