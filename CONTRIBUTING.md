@@ -55,7 +55,7 @@ If you're unsure whether your idea falls within scope, **open an issue before st
 
 First, follow the [build guide](https://r-snes.github.io/r-snes/book/getting-started.html#from-source) to install Rust and SDL2 and to build R-SNES. Then, to contribute, you will also need:
 
-- **Rust 1.95.0** exactly (the version used by CI, so that formatting and lints give the same results as the pipeline), with the `rustfmt` and `clippy` components:
+- **Rust 1.95.0** or newer (which is the version used in CI; if you get new lints or formatting when using a more recent version, tell us, it's probably a sign we should update the version used in CI), with the `rustfmt` and `clippy` components:
 
   ```sh
   rustup toolchain install 1.95.0 --component rustfmt clippy
