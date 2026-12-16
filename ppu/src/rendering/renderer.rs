@@ -226,8 +226,7 @@ impl Renderer {
         }
     }
 
-    // Allocated on the heap through a Vec: `Box::new([0; N])` builds the array on the stack
-    // first, and 2 framebuffers overflow the 1 MB stack of a Windows debug build.
+    // Allocated on the heap through a Vec: on the stack, the arrays are too big for some systems.
     fn black_framebuffer() -> Box<RawFramebuffer> {
         vec![0; size_of::<RawFramebuffer>()]
             .into_boxed_slice()
