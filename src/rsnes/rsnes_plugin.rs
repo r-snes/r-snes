@@ -298,6 +298,7 @@ impl RSnesCore {
 
                 if options.can_write() {
                     let write_clone = file.clone();
+                    let write_path = filepath.display().to_string();
                     ret.set_field(
                         ctx,
                         "write",
@@ -318,7 +319,8 @@ impl RSnesCore {
                                 };
                                 if let Err(e) = res {
                                     return Err(piccolo::Error::Lua(LuaError(
-                                        format!("failed to write to file: {e}").into_value(ctx),
+                                        format!("failed to write to {write_path}: {e}")
+                                            .into_value(ctx),
                                     )));
                                 }
                             }
@@ -836,9 +838,25 @@ mod test {
 
         let err = plugin.run_init().unwrap_err();
         assert!(
-            err.to_string().contains("failed to write to file"),
+            err.to_string().contains("failed to write to /dev/full"),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn file_write_io_error_can_be_caught_with_pcall() {
+        let mut plugin = file_plugin(
+            r#"["/dev/full"] = { mode = "start" }"#,
+            r#"
+            local ok, err = pcall(rsnes.fs.files["/dev/full"].write, "data")
+            assert(not ok, "write to /dev/full should fail")
+            local expected = "failed to write to /dev/full: "
+            assert(string.sub(err, 1, #expected) == expected, err)
+            "#,
+        );
+
+        plugin.run_init().unwrap();
     }
 
     #[test]
