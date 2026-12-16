@@ -60,6 +60,7 @@ fn gui_context_default_values() -> EnumSet<GuiContext> {
     enum_set!(
         GuiContext::Navbar |
         GuiContext::PermRequest |
+        GuiContext::RomInfo |
         GuiContext::ErrorPopup |
         GuiContext::SaveState |
         GuiContext::ConfigInfo |
