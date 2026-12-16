@@ -21,7 +21,7 @@ mod test_utils;
 
 use crate::{
     audio::GameAudio,
-    config::{ConfigLoadError, RSnesConfig},
+    config::LoadedConfig,
     gui::{Gui, GuiFrameData, RSnesEvent, SlotAction, SnesButton},
     rsnes::{RSnesCore, RSnesEmu},
     save_state::{SaveStateError, slots::GameSaveStates},
@@ -353,12 +353,11 @@ fn gui_idle_loop(gui: &mut Gui, default_framebuffer: &ppu::rendering::RawFramebu
 
 fn gui_loop(
     mut rsnes_core: Option<RSnesCore>,
-    config_load: Result<RSnesConfig, ConfigLoadError>,
-    config_path: Option<PathBuf>,
+    config_load: LoadedConfig,
 
     #[cfg(feature = "plugins")] mut plugin: Option<Plugin>,
 ) -> Result<(), String> {
-    let mut gui = gui::Gui::new(config_load, config_path)?;
+    let mut gui = gui::Gui::new(config_load)?;
 
     loop {
         // move out of the `Option` in case it's `Some`
@@ -508,22 +507,19 @@ fn main() -> Result<(), String> {
         log::warn!("CLI feature disabled at compile time, CLI arguments are ignored");
     }
 
-    let config = config::read_config(cli.config_file.0.as_ref());
+    let config = config::LoadedConfig::load(cli.config_file.0);
     if cli.verify_config {
-        match &config {
-            Err(load_error) => {
-                println!("Config file error: {load_error}");
-                let mut rec_err: &dyn Error = &load_error;
-                while let Some(err) = rec_err.source() {
-                    println!("Caused by: {err}");
-                    rec_err = err;
-                }
-                std::process::exit(1)
+        if let Some(load_error) = &config.error {
+            println!("Config file error: {load_error}");
+            let mut rec_err: &dyn Error = &load_error;
+            while let Some(err) = rec_err.source() {
+                println!("Caused by: {err}");
+                rec_err = err;
             }
-            Ok(_) => {
-                println!("Config file OK");
-                std::process::exit(0)
-            }
+            std::process::exit(1)
+        } else {
+            println!("Config file OK");
+            std::process::exit(0)
         }
     };
 
@@ -546,9 +542,9 @@ fn main() -> Result<(), String> {
                 Some((_, Ok(p))) => Some(p),
                 None => None,
             };
-            gui_loop(emu, config, cli.config_file.0, plugin)
+            gui_loop(emu, config, plugin)
         },
-        _ => gui_loop(emu, config, cli.config_file.0),
+        _ => gui_loop(emu, config),
     }
 }
 

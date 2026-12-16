@@ -25,7 +25,7 @@ use sdl2::video::Window;
 use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH};
 
 #[cfg(not(tarpaulin_include))]
-use crate::config::{ConfigLoadError, RSnesConfig};
+use crate::config::{LoadedConfig, RSnesConfig};
 #[cfg(not(tarpaulin_include))]
 use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
@@ -258,8 +258,7 @@ impl Gui {
     pub const MIN_GAME_AREA: egui::Vec2 = egui::vec2(SCREEN_WIDTH as f32, SCREEN_HEIGHT as f32);
 
     pub fn new(
-        config_load: Result<RSnesConfig, ConfigLoadError>,
-        config_path: Option<PathBuf>,
+        config_load: LoadedConfig,
     ) -> Result<Self, String> {
         let sdl_ctx = sdl2::init()?;
         let video_subsystem = sdl_ctx.video()?;
@@ -317,7 +316,7 @@ impl Gui {
             event_pump,
             audio_queue,
             framebuffer_texture: None,
-            state: GuiState::new(config_load, config_path),
+            state: GuiState::new(config_load),
             _controller_subsystem: controller_subsystem,
             controller,
             stick_dirs: StickDirs::default(),
@@ -332,7 +331,7 @@ impl Gui {
     }
 
     pub fn config(&self) -> &RSnesConfig {
-        &self.state.config
+        &self.state.config_load.config
     }
 
     /// Whether a menu (or any other egui popup) is open.
@@ -796,7 +795,7 @@ impl Gui {
         widgets::warning_box(ctx, area, &mut state.warning_popup);
         widgets::save_state_picker(ctx, area, &mut state.save_state_picker);
         widgets::notification(ctx, area, &mut state.notification);
-        widgets::config_error_box(ctx, area, state.config_ui.as_mut(), &state.config_error);
+        widgets::config_error_box(ctx, area, state.config_ui.as_mut(), &state.config_load.error);
         #[cfg(feature = "plugins")]
         widgets::plugin_perm_request(
             ctx,
@@ -891,7 +890,7 @@ impl Gui {
     }
 
     fn create_new_config(&mut self) -> Option<std::fs::File> {
-        let path = self.state.config_path.as_ref()?;
+        let path = self.state.config_load.path.as_ref()?;
         if let Some(parent) = path.parent() {
             match std::fs::create_dir_all(parent) {
                 Ok(()) => (),
@@ -929,7 +928,7 @@ impl Gui {
                 }
             }
             ConfigUiAction::OpenConfigFile => {
-                if let Some(path) = &self.state.config_path {
+                if let Some(path) = &self.state.config_load.path {
                     self.unwrap_result(opener::open(path))
                 } else {
                     // only fails when we don't have a path for the config file,

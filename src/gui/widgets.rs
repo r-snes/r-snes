@@ -101,7 +101,7 @@ pub fn menu_bar(
                     } else {
                         "Show"
                     };
-                    let info = if state.config_error.is_some() {
+                    let info = if state.config_load.error.is_some() {
                         "errors"
                     } else {
                         "info"
