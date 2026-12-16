@@ -169,7 +169,7 @@ R-SNES supports several ways to request these exact permissions in a more concis
 | `internal.input`            | bool\* | [`rsnes.input`](#rsnesinput)         |
 | `internal.emulator.dialog`  | bool\* | *nothing* (unimplemented)            |
 | `internal.emulator.pause`   | bool\* | *nothing* (unimplemented)            |
-| `external.filesystem.files` | [filesystem request](#filesystem-request) | [`rsnes.files`](#rsnesfiles) |
+| `external.filesystem.files` | [filesystem request](#filesystem-request) | [`rsnes.fs.files`](#rsnesfsfiles) |
 | `external.http`             | bool\* | *nothing* (unimplemented)            |
 
 \* Fields noted "bool\*" are currently boolean (`true`/`false`) but may be split into more granular permissions in the future.
@@ -273,7 +273,7 @@ return {
 `rsnes.cpu` gives read-only access to all CPU registers and to the address bus:
 | Field                   | Type    | Description |
 |:------------------------|:--------|:------------|
-| `cpu.pc`/`cpu.PC`       | Integer | **P**rogram **B**ank: bank number where the CPU is reading code |
+| `cpu.pb`/`cpu.PB`       | Integer | **P**rogram **B**ank: bank number where the CPU is reading code |
 | `cpu.pc`/`cpu.PC`       | Integer | **P**rogram **C**ounter: address within PB where the CPU is reading code |
 | `cpu.a`/`cpu.A`         | Integer | General purpose **A**cumulator |
 | `cpu.x`/`cpu.X`         | Integer | Primary index register |
@@ -352,12 +352,12 @@ The PPU has 3 memory units which plugins can (**will** in the near future, a lot
 | `rsnes.input.release_select()` | *none*    | `nil`        |
 | `rsnes.input.release_start()`  | *none*    | `nil`        |
 
-### `rsnes.files`
+### `rsnes.fs.files`
 
 > [!WARNING]
 > Filesystem access is still a work in progress (more than other things), the interface we currently expose is neither complete nor very practical, and it is subject to change
 
-`rsnes.files` gives access to individual files requested in `external.filesystem.files`
+`rsnes.fs.files` gives access to individual files requested in `external.filesystem.files`
 
 #### Filesystem request
 
@@ -395,7 +395,7 @@ Better options will come in future versions
 
 #### File methods
 
-All "methods" on files objects from `rsnes.files` are free functions, they should be called with `file.method(...)` (and not `file:method(...)` as all standard lua I/O methods do)
+All "methods" on files objects from `rsnes.fs.files` are free functions, they should be called with `file.method(...)` (and not `file:method(...)` as all standard lua I/O methods do)
 
 | Method | Description |
 |:-------|:------------|
