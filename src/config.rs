@@ -11,15 +11,6 @@ use std::{
 pub struct RSnesConfig {
     /// simpler general options
     pub general: GeneralConfig,
-    // commented out because unused, and somehow #[expect]
-    // doesn't work to silence the warning
-    // /// keybinds, controller options etc.
-    // #[serde(default)]
-    // pub input: InputConfig,
-
-    // /// options about how we should handle the config file
-    // #[serde(default)]
-    // pub config: ConfigConfig,
 }
 
 #[derive(Default, Deserialize)]
@@ -28,17 +19,6 @@ pub struct RSnesConfig {
 pub struct GeneralConfig {
     pub pause_when: PauseWhen,
 }
-
-// same as above
-// #[derive(Default, Deserialize)]
-// #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
-// #[serde(deny_unknown_fields, default)]
-// pub struct InputConfig {}
-
-// #[derive(Default, Deserialize)]
-// #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
-// #[serde(deny_unknown_fields, default)]
-// pub struct ConfigConfig {}
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
