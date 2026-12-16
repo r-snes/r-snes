@@ -5,6 +5,34 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Default)]
+pub struct LoadedConfig {
+    pub config: RSnesConfig,
+    pub path: Option<PathBuf>,
+    pub error: Option<ConfigLoadError>,
+}
+
+impl LoadedConfig {
+    pub fn load(path: Option<PathBuf>) -> Self {
+        match self::read_config(path.as_ref()) {
+            Ok(config) => Self {
+                config,
+                path,
+                error: None,
+            },
+            Err(error) => Self {
+                config: Default::default(),
+                path,
+                error: Some(error),
+            },
+        }
+    }
+
+    pub fn reload(&self) -> Self {
+        Self::load(self.path.clone())
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
