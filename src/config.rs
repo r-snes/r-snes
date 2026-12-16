@@ -41,28 +41,29 @@ pub struct RSnesConfig {
     pub general: GeneralConfig,
 }
 
-#[derive(Default, Deserialize)]
-#[cfg_attr(test, derive(PartialEq, Eq, Debug))]
-#[serde(deny_unknown_fields, default)]
-pub struct GeneralConfig {
-    pub pause_when: PauseWhen,
-}
-
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(PartialEq, Eq, Debug))]
 #[serde(deny_unknown_fields, default)]
-pub struct PauseWhen(pub EnumSet<GuiContext>);
-
-impl Default for PauseWhen {
+pub struct GeneralConfig {
+    #[serde(default = "gui_context_default_values")]
+    pub pause_when: EnumSet<GuiContext>,
+}
+impl Default for GeneralConfig {
     fn default() -> Self {
-        Self(enum_set!(
-            GuiContext::Navbar |
-            GuiContext::PermRequest |
-            GuiContext::ErrorPopup |
-            GuiContext::SaveState |
-            GuiContext::ConfigInfo |
-        ))
+        Self {
+            pause_when: gui_context_default_values(),
+        }
     }
+}
+
+fn gui_context_default_values() -> EnumSet<GuiContext> {
+    enum_set!(
+        GuiContext::Navbar |
+        GuiContext::PermRequest |
+        GuiContext::ErrorPopup |
+        GuiContext::SaveState |
+        GuiContext::ConfigInfo |
+    )
 }
 
 #[derive(Deserialize, Serialize, EnumSetType, Debug)]
@@ -143,7 +144,7 @@ mod test {
             toml::de::from_str::<RSnesConfig>("general.pause_when = [\"navbar\"]"),
             Ok(RSnesConfig {
                 general: GeneralConfig {
-                    pause_when: PauseWhen(enum_set![GuiContext::Navbar]),
+                    pause_when: enum_set![GuiContext::Navbar],
                     ..Default::default()
                 },
                 ..Default::default()
@@ -153,7 +154,7 @@ mod test {
             toml::de::from_str::<RSnesConfig>("general.pause_when = []"),
             Ok(RSnesConfig {
                 general: GeneralConfig {
-                    pause_when: PauseWhen(enum_set![]),
+                    pause_when: enum_set![],
                     ..Default::default()
                 },
                 ..Default::default()
@@ -163,7 +164,7 @@ mod test {
             toml::de::from_str::<RSnesConfig>("general.pause_when = [\"navbar\", \"error_popup\"]"),
             Ok(RSnesConfig {
                 general: GeneralConfig {
-                    pause_when: PauseWhen(enum_set![GuiContext::Navbar | GuiContext::ErrorPopup]),
+                    pause_when: enum_set![GuiContext::Navbar | GuiContext::ErrorPopup],
                     ..Default::default()
                 },
                 ..Default::default()
