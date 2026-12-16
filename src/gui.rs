@@ -370,13 +370,13 @@ impl Gui {
         self.state.notify(text);
     }
 
-    /// Returns whether there's is a perm request open
+    /// Returns whether there is a perm request open
     #[cfg(feature = "plugins")]
     pub fn pending_perm_request(&self) -> bool {
         self.state.pending_plugin.is_some()
     }
 
-    /// Returns whether there's is an error popup open
+    /// Returns whether there is an error popup open
     pub fn pending_error_popup(&self) -> bool {
         self.state.error_popup.is_some()
     }
