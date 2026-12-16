@@ -257,9 +257,7 @@ impl Gui {
     /// Size of the game area in the smallest window: the SNES screen.
     pub const MIN_GAME_AREA: egui::Vec2 = egui::vec2(SCREEN_WIDTH as f32, SCREEN_HEIGHT as f32);
 
-    pub fn new(
-        config_load: LoadedConfig,
-    ) -> Result<Self, String> {
+    pub fn new(config_load: LoadedConfig) -> Result<Self, String> {
         let sdl_ctx = sdl2::init()?;
         let video_subsystem = sdl_ctx.video()?;
 
@@ -792,7 +790,12 @@ impl Gui {
         widgets::error_box(ctx, area, &mut state.error_popup);
         widgets::save_state_picker(ctx, area, &mut state.save_state_picker);
         widgets::notification(ctx, area, &mut state.notification);
-        widgets::config_error_box(ctx, area, state.config_ui.as_mut(), &state.config_load.error);
+        widgets::config_error_box(
+            ctx,
+            area,
+            state.config_ui.as_mut(),
+            &state.config_load.error,
+        );
         #[cfg(feature = "plugins")]
         widgets::plugin_perm_request(
             ctx,
