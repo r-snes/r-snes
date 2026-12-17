@@ -437,7 +437,7 @@ struct Cli {
     pub config_file: ConfigPath,
 
     /// Don't start the emulator, just check that the config file loads
-    /// properly. Prints an error messages to the terminal in case of
+    /// properly. Prints an error message to the terminal in case of
     /// failure (the error would otherwise be shown in the graphical window)
     ///
     /// Use together with `-c` to check a config file for correctness
