@@ -5,6 +5,8 @@ mod test_utils;
 pub mod widgets;
 
 use std::error::Error;
+#[cfg(not(tarpaulin_include))]
+use std::fmt::Display;
 use std::path::PathBuf;
 
 use egui_sdl2::canvas::EguiCanvas;
@@ -292,7 +294,7 @@ impl Gui {
         controller_subsystem.set_event_state(true);
         let controller = (0..controller_subsystem.num_joysticks().unwrap_or(0))
             .find_map(|i| controller_subsystem.open(i).ok());
-        println!(
+        log::info!(
             "Controller: {} joystick(s) found, opened: {}",
             controller_subsystem.num_joysticks().unwrap_or(0),
             controller.as_ref().map_or("none", |c| c.name().leak())
@@ -342,8 +344,9 @@ impl Gui {
     }
 
     /// Shows a short message over the game for a moment.
-    pub fn notify(&mut self, text: impl Into<String>) {
-        self.state.notification = Some(Notification::new(text.into()));
+    pub fn notify(&mut self, text: impl Display) {
+        self.state.notification = Some(Notification::new(text.to_string()));
+        log::info!("Notification: {text}")
     }
 
     /// Sets the SDL2 window title. Pass `None` to reset to the default.
@@ -641,14 +644,14 @@ impl Gui {
 
             match &event {
                 SdlEvent::ControllerDeviceAdded { which, .. } => {
-                    println!("Controller added: index {which}");
+                    log::info!("Controller added: index {which}");
                     if self.controller.is_none() {
                         self.controller = self._controller_subsystem.open(*which).ok();
                     }
                     continue;
                 }
                 SdlEvent::ControllerDeviceRemoved { which, .. } => {
-                    println!("Controller removed: index {which}");
+                    log::info!("Controller removed: index {which}");
                     if self.controller.as_ref().is_some_and(|c| c.instance_id() == *which) {
                         self.controller = None;
                     }

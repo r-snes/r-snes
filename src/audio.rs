@@ -56,7 +56,7 @@ impl GameAudio {
         if !samples.is_empty()
             && let Err(e) = gui.audio_queue_samples(&samples)
         {
-            eprintln!("audio output disabled: {e}");
+            log::warn!("audio output disabled: {e}");
             gui.audio_stop();
             self.failed = true;
             return;

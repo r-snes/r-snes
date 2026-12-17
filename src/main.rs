@@ -117,6 +117,8 @@ fn gui_emu_loop(
 
     #[cfg(feature = "plugins")] plugin: Option<Plugin>,
 ) -> Option<RSnesEvent> {
+    log::info!("Starting emulation of {}", rsnes.bus.cart.header.title);
+
     let mut frame_nb = 0_u64;
     let exec_start = Instant::now();
 
@@ -288,8 +290,8 @@ fn gui_emu_loop(
 
     let time = Instant::now();
     let program_duration = time.duration_since(exec_start).as_secs_f64();
-    println!("Game duration : {}", program_duration);
-    println!("Frame rate : {}", frame_nb as f64 / program_duration);
+    log::info!("Game duration : {}", program_duration);
+    log::info!("Frame rate : {}", frame_nb as f64 / program_duration);
 
     closing_ev
 }
@@ -357,8 +359,9 @@ fn gui_loop(
                         let (ev, new_plugin) = idle_exit;
                         // A freshly granted plugin replaces whatever we were holding;
                         // neither has been injected/init'd yet, so nothing to run_exit.
-                        if new_plugin.is_some() {
-                            plugin = new_plugin;
+                        if let Some(p) = new_plugin {
+                            log::info!("Successfully loaded plugin {:?}", p.path);
+                            plugin = Some(p);
                         }
                         ev
                     }
@@ -402,36 +405,62 @@ struct Cli {
     /// A plugin to load at startup, **without any confirmation
     /// for requested permissions**
     #[cfg(feature = "plugins")]
-    #[arg(long, value_name = "PLUGIN.lua")]
+    #[cfg_attr(feature = "cli", arg(long, value_name = "PLUGIN.lua"))]
     pub load_plugin_noconfirm: Option<PathBuf>,
+
+    /// Disable logging altogether
+    #[cfg_attr(feature = "cli", arg(long, default_value_t = false))]
+    pub no_log: bool,
 }
 
 fn main() -> Result<(), String> {
     let cli = cfg_select! {
         feature = "cli" => Cli::parse(),
-        _ => {
-            {
-                // args() always contains at least the program name, so only
-                // warn when the user actually passed extra arguments
-                if std::env::args().len() > 1 {
-                    eprintln!("CLI feature disabled at compile time, CLI arguments are ignored");
-                }
-                Cli::default()
-            }
-        }
+        _ => Cli::default(),
     };
 
-    let emu = match cli.rom {
+    if !cli.no_log {
+        let mut logger = env_logger::Builder::new();
+
+        logger.filter_level(log::LevelFilter::Warn);
+        logger.format_source_path(true);
+        logger.parse_env(
+            env_logger::Env::new()
+                .filter("RSNES_LOG")
+                .write_style("RSNES_LOG_STYLE"),
+        );
+
+        logger.init();
+        log::info!("Running with logging enabled");
+    }
+
+    // we have to defer this error log to after `cli` initialisation
+    // because a CLI flag might disable logs
+    if cfg!(not(feature = "cli")) && std::env::args().len() > 1 {
+        log::warn!("CLI feature disabled at compile time, CLI arguments are ignored");
+    }
+
+    let emu = match cli.rom.as_ref().map(|path| (path, RSnesCore::load_rom(path))) {
+        Some((path, Err(e))) => {
+            log::error!("Error loading ROM provided from CLI path {path:?}: {e}");
+            std::process::exit(1)
+        }
+        Some((_, Ok(core))) => Some(core),
         None => None,
-        Some(rom_path) => Some(RSnesCore::load_rom(&rom_path).map_err(|e| e.to_string())?),
     };
 
     cfg_select! {
-        feature = "plugins" => gui_loop(
-            emu,
-            cli.load_plugin_noconfirm
-                .map(|p| Plugin::load_from_file(&p).unwrap()),
-        ),
+        feature = "plugins" => {
+            let plugin = match cli.load_plugin_noconfirm.as_ref().map(|path| (path, Plugin::load_from_file(path))) {
+                Some((path, Err(e))) => {
+                    log::error!("Error loading plugin provided from CLI path {path:?}: {e}");
+                    std::process::exit(1);
+                }
+                Some((_, Ok(p))) => Some(p),
+                None => None,
+            };
+            gui_loop(emu, plugin)
+        },
         _ => gui_loop(emu),
     }
 }
