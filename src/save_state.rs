@@ -57,7 +57,7 @@ pub(crate) mod test_utils;
 pub const MAGIC: &[u8] = b"R-SNES save state\n";
 
 /// Version of the save state format. Bump it whenever the saved data changes, see `format_tests`.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Version of R-SNES, written in save states for information.
 pub const EMULATOR_VERSION: &str = env!("CARGO_PKG_VERSION");

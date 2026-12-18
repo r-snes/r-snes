@@ -309,6 +309,11 @@ impl PPURegisters {
         self.bgmode & 0x07
     }
 
+    /// Returns true if BG layers are drawn with 512 half-pixels per line (BG mode 5).
+    pub fn bg_hires(&self) -> bool {
+        self.bg_mode() == 5
+    }
+
     /// Returns true if 8bpp BG layers use direct color instead of CGRAM (CGWSEL bit 0).
     pub fn direct_color(&self) -> bool {
         self.cgwsel & 0x01 != 0
