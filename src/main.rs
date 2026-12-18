@@ -451,7 +451,11 @@ fn main() -> Result<(), String> {
 
     cfg_select! {
         feature = "plugins" => {
-            let plugin = match cli.load_plugin_noconfirm.as_ref().map(|path| (path, Plugin::load_from_file(path))) {
+            let plugin = match cli
+                .load_plugin_noconfirm
+                .as_ref()
+                .map(|path| (path, Plugin::load_from_file(path)))
+            {
                 Some((path, Err(e))) => {
                     log::error!("Error loading plugin provided from CLI path {path:?}: {e}");
                     std::process::exit(1);
@@ -460,7 +464,7 @@ fn main() -> Result<(), String> {
                 None => None,
             };
             gui_loop(emu, plugin)
-        },
+        }
         _ => gui_loop(emu),
     }
 }
