@@ -483,47 +483,87 @@ mod tests {
         rsnes.bus.cart.rom[reset_addr] = 0x00;
         rsnes.bus.cart.rom[reset_addr + 1] = 0x80;
 
-        rsnes.bus.cart.rom[0] = 0xEA;
-        rsnes.bus.cart.rom[1] = 0xA9;
-        rsnes.bus.cart.rom[2] = 0x42;
-        rsnes.bus.cart.rom[3] = 0x8D;
-        rsnes.bus.cart.rom[4] = 0x34;
-        rsnes.bus.cart.rom[5] = 0x12;
+        rsnes.bus.cart.rom[0] = 0xEA; // NOP opcode
+        rsnes.bus.cart.rom[1] = 0xA9; // LDA imm opcode
+        rsnes.bus.cart.rom[2] = 0x42; // LDA imm operand
+        rsnes.bus.cart.rom[3] = 0x8D; // STA abs opcode
+        rsnes.bus.cart.rom[4] = 0x34; // STA abs addr lo
+        rsnes.bus.cart.rom[5] = 0x12; // STA abs addr hi
 
-        rsnes.update();
-        assert_eq!(rsnes.cpu_master_cycles_to_wait, 8);
-        rsnes.cpu_master_cycles_to_wait = 0;
-        rsnes.update();
-        assert_eq!(rsnes.cpu.regs().PC, 0);
-        rsnes.cpu_master_cycles_to_wait = 0;
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 0,
+            "next tick starts an actual CPU cycle"
+        );
+        tick_core(&mut rsnes, 1);
 
-        // NO-OP
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
-        assert_eq!(rsnes.cpu.regs().PC, 0x8000);
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
+        // reset sequence: fetch $0:FFFC, $0:FFFD, then jump to that addr in bank 0
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (reset vec lo)"
+        );
+        tick_core(&mut rsnes, 8);
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (reset vec hi)"
+        );
+        tick_core(&mut rsnes, 8);
 
-        // LDA
-        assert_ne!(rsnes.cpu.regs().A, 0x42);
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
+        // NO-OP, read at $0:8000
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (nop opcode)"
+        );
+        tick_core(&mut rsnes, 8);
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 5,
+            "internal cycle (nop execution)"
+        );
+        tick_core(&mut rsnes, 6);
 
-        // STA
-        assert_ne!(rsnes.cpu.data_bus, 0x8D);
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
-        assert_eq!(rsnes.cpu.data_bus, 0x8D);
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
-        rsnes.update();
-        rsnes.cpu_master_cycles_to_wait = 0;
+        // LDA #$42 (reads opcode at $0:8001, operand at $0:8002)
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (lda opcode)"
+        );
+        tick_core(&mut rsnes, 8);
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (lda operand)"
+        );
+        tick_core(&mut rsnes, 8);
 
-        assert_eq!(rsnes.bus.wram.read(snes_addr!(0:0x1234)).0, 0x42);
+        // STA $1234 (reads opcode at $0:8003, abs addr at $0:8004 and $0:8005, then writes A)
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (sta opcode)"
+        );
+        tick_core(&mut rsnes, 8);
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (sta addr lo)"
+        );
+        tick_core(&mut rsnes, 8);
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "read in ROM, Slow region (sta addr hi)"
+        );
+        tick_core(&mut rsnes, 7);
+
+        assert_ne!(
+            rsnes.bus.wram.read(snes_addr!(0:0x1234)).0,
+            0x42,
+            "write shouldn't be performed yet"
+        );
+        tick_core(&mut rsnes, 1);
+        assert_eq!(
+            rsnes.bus.wram.read(snes_addr!(0:0x1234)).0,
+            0x42,
+            "write should just have been performed"
+        );
+        assert_eq!(
+            rsnes.cpu_master_cycles_to_wait, 7,
+            "write in WRAM, Slow region (sta write A)"
+        );
     }
 
     #[test]
