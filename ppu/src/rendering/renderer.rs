@@ -282,6 +282,7 @@ impl Renderer {
             3 => self.render_scanline_mode3(ppu, y),
             4 => self.render_scanline_mode4(ppu, y),
             5 => self.render_scanline_mode5(ppu, y),
+            6 => self.render_scanline_mode6(ppu, y),
             7 => self.render_scanline_mode7(ppu, y),
             _ => self.render_scanline_mode1(ppu, y),
         }
