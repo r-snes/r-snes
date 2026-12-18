@@ -146,6 +146,7 @@ fn pause_reason(context: GuiContext) -> &'static str {
         GuiContext::RomInfo => "The ROM information is shown",
         GuiContext::SaveState => "The save state window is open",
         GuiContext::ConfigInfo => "The config info window is open",
+        GuiContext::Settings => "The settings are open",
     }
 }
 

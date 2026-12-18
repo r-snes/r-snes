@@ -418,6 +418,11 @@ impl Gui {
         self.state.save_state_picker.is_some()
     }
 
+    /// Whether the settings page is open
+    pub fn settings_open(&self) -> bool {
+        self.state.settings.is_some()
+    }
+
     /// Returns whether the config info window is open
     pub fn config_info_open(&self) -> bool {
         self.state.config_ui.is_some()
