@@ -9,7 +9,7 @@ use std::error::Error;
 #[cfg(not(tarpaulin_include))]
 use std::io::Write;
 #[cfg(not(tarpaulin_include))]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui_sdl2::canvas::EguiCanvas;
 use egui_sdl2::{egui, sdl2};
@@ -25,7 +25,7 @@ use sdl2::video::Window;
 use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH};
 
 #[cfg(not(tarpaulin_include))]
-use crate::config::{LoadedConfig, RSnesConfig};
+use crate::config::{self, LoadedConfig, RSnesConfig};
 #[cfg(not(tarpaulin_include))]
 use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
@@ -892,8 +892,12 @@ impl Gui {
         }
     }
 
-    fn create_new_config(&mut self) -> Option<std::fs::File> {
-        let path = self.state.config_load.path.as_ref()?;
+    fn create_new_config(&mut self) -> Option<(&Path, std::fs::File)> {
+        let Some(path) = self.state.config_load.path.as_ref() else {
+            self.pass_error(Box::new(config::ConfigLoadError::NoConfigPath));
+            return None;
+        };
+
         if let Some(parent) = path.parent() {
             match std::fs::create_dir_all(parent) {
                 Ok(()) => (),
@@ -904,7 +908,12 @@ impl Gui {
             }
         }
         match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
-            Ok(file) => Some(file),
+            Ok(file) => {
+                let Some(path) = self.state.config_load.path.as_ref() else {
+                    unreachable!()
+                };
+                Some((path, file))
+            }
             Err(e) => {
                 self.pass_error(Box::new(e));
                 None
@@ -922,12 +931,32 @@ impl Gui {
                 }
             }
             ConfigUiAction::CreateDefaultConfig => {
-                if let Some(mut file) = self.create_new_config() {
-                    self.unwrap_result(
-                        file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()),
-                    );
-                    drop(file);
-                    self.state.reload_config();
+                let Some((path, mut file)) = self.create_new_config() else {
+                    return;
+                };
+                match file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()) {
+                    Ok(()) => {
+                        drop(file);
+                        self.state.reload_config();
+                    }
+                    Err(write_err) => match std::fs::remove_file(path) {
+                        Ok(()) => self.pass_error(Box::new(write_err)),
+                        Err(rm_err) => {
+                            let path = format!("{path:?}");
+                            self.pass_error(
+                                format!(
+                                    "\
+                                Failed to create default config. \n\
+                                The config file {path} was successfully created, \
+                                but we failed to write in it because of [{write_err}], \
+                                then tried to remove it since it might contain invalid data, \
+                                and that failed too: [{rm_err}]\n\
+                                You may try to remove or clean up the file yourself."
+                                )
+                                .into(),
+                            );
+                        }
+                    },
                 }
             }
             ConfigUiAction::OpenConfigFile => {
