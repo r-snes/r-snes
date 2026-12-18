@@ -5,7 +5,10 @@
 //! and the main screen on the right one, HOFS in full pixels, the same mosaic, interlace
 //! and color math (fixed color only).
 //! BG1 uses 8 palettes of 16 colors. Color 0 is transparent.
-//! BG2 and BG3 are not drawn.
+//! BG2 is not drawn. BG3 is not drawn either: its tilemap changes the scroll of each
+//! column of BG1 (offset-per-tile, two rows like mode 2, see `Renderer::opt_scroll`).
+//! A column is 8 pixels, one 16x8 tile of BG1. BG3 tiles are 8 pixels wide too,
+//! even with 16x16 tiles: an entry never covers 2 columns.
 
 use crate::ppu::PPU;
 use crate::rendering::renderer::{BgParams, BitDepth, Layer, Priority, Renderer};
@@ -440,5 +443,120 @@ mod tests {
                 "BG1 {bg1_entry:#06X}, OBJ{prio}"
             );
         }
+    }
+
+    // ============================================================
+    // Offset-per-tile
+    // ============================================================
+
+    const BG3_MAP: usize = 0x0C00;
+
+    // BG1 with `bgmode` ($2105), on both screens: entry 0 (red) everywhere, entry 2 (blue)
+    // on the whole tilemap column 4 (screen x 32-39). BG3 tilemap at 0x0C00, empty.
+    fn make_ppu_opt(bgmode: u8) -> PPU {
+        let mut ppu = make_ppu_mode6();
+        ppu.write(0x2105, bgmode);
+        enable(&mut ppu, 0x01);
+        ppu.write(0x2109, 0x0C); // BG3SC: tilemap 0x0C00
+        fill_tilemap(&mut ppu, BG1_MAP, 0x0000);
+        for row in 0..32 {
+            ppu.vram.memory[BG1_MAP + row * 32 + 4] = 0x0002;
+        }
+        for row in 0..8 {
+            ppu.vram.memory[BG1_CHR + row] = 0x00FF; // CHR 0 and 1: color 1
+            ppu.vram.memory[BG1_CHR + 16 + row] = 0x00FF;
+            ppu.vram.memory[BG1_CHR + 32 + row] = 0xFF00; // CHR 2 and 3: color 2
+            ppu.vram.memory[BG1_CHR + 48 + row] = 0xFF00;
+        }
+        set_color(&mut ppu, 1, 0x001F);
+        set_color(&mut ppu, 2, 0x7C00);
+        ppu
+    }
+
+    // BG1 tilemap row 1 is entry 2 (blue).
+    fn set_bg1_row1_blue(ppu: &mut PPU) {
+        for col in 0..32 {
+            ppu.vram.memory[BG1_MAP + 32 + col] = 0x0002;
+        }
+    }
+
+    fn set_bg3_entry(ppu: &mut PPU, col: usize, row: usize, entry: u16) {
+        ppu.vram.memory[BG3_MAP + row * 32 + col] = entry;
+    }
+
+    // Row 0 holds the horizontal values, in full pixels: screen column 1 (x 8-15) gets
+    // HOFS 24 and shows tilemap column 4. Column 2 keeps the normal scroll.
+    #[test]
+    fn test_mode6_opt_horizontal() {
+        let mut ppu = make_ppu_opt(0x06);
+        set_bg3_entry(&mut ppu, 0, 0, 0x2000 | 24);
+
+        let r = render(&ppu);
+        assert_eq!(fb_pixel(&r, 7, 0), red());
+        assert_eq!(fb_pixel(&r, 8, 0), blue());
+        assert_eq!(fb_pixel(&r, 15, 0), blue());
+        assert_eq!(fb_pixel(&r, 16, 0), red());
+    }
+
+    // An entry on every BG3 column still leaves column 0 of the screen alone.
+    #[test]
+    fn test_mode6_opt_first_column_never_changes() {
+        let mut ppu = make_ppu_opt(0x06);
+        for col in 0..32 {
+            set_bg3_entry(&mut ppu, col, 0, 0x2000 | 24);
+        }
+
+        let r = render(&ppu);
+        assert_eq!(fb_pixel(&r, 7, 0), red());
+        assert_eq!(fb_pixel(&r, 8, 0), blue());
+    }
+
+    // Row 1 holds the vertical values, they replace BG1VOFS.
+    #[test]
+    fn test_mode6_opt_vertical() {
+        let mut ppu = make_ppu_opt(0x06);
+        set_bg1_row1_blue(&mut ppu);
+        set_bg3_entry(&mut ppu, 0, 1, 0x2000 | 8);
+
+        let r = render(&ppu);
+        assert_eq!(fb_pixel(&r, 0, 0), red());
+        assert_eq!(fb_pixel(&r, 8, 0), blue());
+    }
+
+    // Only bit 13 (BG1) matters: an entry for BG2 (bit 14) does not move BG1.
+    #[test]
+    fn test_mode6_opt_bg1_bit() {
+        let mut ppu = make_ppu_opt(0x06);
+        set_bg3_entry(&mut ppu, 0, 0, 0x4000 | 24);
+
+        assert_eq!(fb_pixel(&render(&ppu), 8, 0), red());
+    }
+
+    // BG3 16x16 tiles are still 8 pixels wide: the entry gives both values to column 1
+    // only, column 2 reads the next entry (empty). In mode 2, it would cover both columns.
+    #[test]
+    fn test_mode6_opt_bg3_16x16_one_column() {
+        let mut ppu = make_ppu_opt(0x46); // mode 6, BG3 16x16
+        set_bg1_row1_blue(&mut ppu);
+        set_bg3_entry(&mut ppu, 0, 0, 0x2000 | 8);
+
+        // Column 1: HOFS 8 and VOFS 8 (same entry), tilemap row 1.
+        let r = render(&ppu);
+        assert_eq!(fb_pixel(&r, 8, 0), blue());
+        assert_eq!(fb_pixel(&r, 16, 0), red());
+    }
+
+    // With interlace, the vertical value counts half-lines like VOFS:
+    // scanline 1 of field 0 is BG y 2, + 6 = BG y 8 (tilemap row 1).
+    #[test]
+    fn test_mode6_opt_interlace_half_lines() {
+        let mut ppu = make_ppu_opt(0x06);
+        set_bg1_row1_blue(&mut ppu);
+        ppu.write(0x2133, 0x01); // SETINI: interlace
+        set_bg3_entry(&mut ppu, 0, 1, 0x2000 | 6);
+
+        let r = render(&ppu);
+        assert_eq!(fb_half_line_pixel(&r, 0, 0), red());
+        assert_eq!(fb_half_line_pixel(&r, 8, 0), blue());
     }
 }

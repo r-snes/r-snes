@@ -326,8 +326,7 @@ impl Renderer {
 
         let bg = p.layer.bg_index();
 
-        // Offset-per-tile: in modes 2 and 4, BG3 changes the scroll of BG1 and BG2 for each column.
-        let opt = matches!(ppu.regs.bg_mode(), 2 | 4) && bg < 2;
+        let opt = matches!(ppu.regs.bg_mode(), 2 | 4 | 6) && bg < 2;
 
         for x in 0..SCREEN_WIDTH {
             // Every pixel of a block shows the first pixel of the block.
@@ -456,8 +455,9 @@ impl Renderer {
 
         let base = ppu.regs.bg_tilemap_addr(2);
         let size = ppu.regs.bg_tilemap_size(2);
-        let tile_px = if ppu.regs.bg_tile16(2) { 16 } else { 8 };
-        let first = Self::tilemap_entry(ppu, base, size, (tile_px, tile_px), bx, by) as usize;
+        let tile_h = if ppu.regs.bg_tile16(2) { 16 } else { 8 };
+        let tile_w = if ppu.regs.bg_hires() { 8 } else { tile_h };
+        let first = Self::tilemap_entry(ppu, base, size, (tile_w, tile_h), bx, by) as usize;
         let (h_entry, v_entry) = if ppu.regs.bg_mode() == 4 {
             if first & 0x8000 != 0 {
                 (0, first)
@@ -466,7 +466,7 @@ impl Renderer {
             }
         } else {
             let second =
-                Self::tilemap_entry(ppu, base, size, (tile_px, tile_px), bx, by + 8) as usize;
+                Self::tilemap_entry(ppu, base, size, (tile_w, tile_h), bx, by + 8) as usize;
             (first, second)
         };
 
