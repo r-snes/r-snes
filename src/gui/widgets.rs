@@ -1,17 +1,14 @@
-pub mod config;
 pub mod settings;
 
+use std::error::Error;
 use std::time::SystemTime;
-use std::{error::Error, io::ErrorKind::NotFound};
 
 use bus::cartridge::header::RomHeader;
-use egui_sdl2::egui::{self, RichText, Vec2};
+use egui_sdl2::egui::{self, RichText};
 use ppu::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
-use crate::gui::show_os_string::show_os_string;
-use crate::gui::widgets::config::{ConfigUi, ConfigUiAction};
+use crate::rsnes::RomInfo;
 use crate::save_state::slots::MAX_NAME_LENGTH;
-use crate::{config::ConfigLoadError, rsnes::RomInfo};
 
 use super::command::Command;
 use super::state::{
@@ -92,31 +89,6 @@ pub fn menu_bar(
                     );
                 });
 
-                ui.menu_button("Config", |ui| {
-                    item(
-                        ui,
-                        Command::ReloadConfig,
-                        "Reload configuration file",
-                        false,
-                    );
-                    let verb = if state.config_ui.is_some() {
-                        "Hide"
-                    } else {
-                        "Show"
-                    };
-                    let info = if state.config_load.error.is_some() {
-                        "errors"
-                    } else {
-                        "info"
-                    };
-                    item(
-                        ui,
-                        Command::ToggleConfigErrors,
-                        &format!("{verb} config {info}"),
-                        false,
-                    );
-                });
-
                 open_settings = settings_button(ui, state);
 
                 if data.paused {
@@ -134,9 +106,14 @@ pub fn menu_bar(
 }
 
 /// The Settings entry of the menu bar: opens the settings page directly.
-/// Returns whether it was clicked.
+/// Orange while the configuration file has a problem. Returns whether it
+/// was clicked.
 fn settings_button(ui: &mut egui::Ui, state: &GuiState) -> bool {
-    let button = egui::Button::new("Settings").selected(state.settings.is_some());
+    let mut text = RichText::new("Settings");
+    if state.config_load.problem().is_some() {
+        text = text.color(ui.visuals().warn_fg_color);
+    }
+    let button = egui::Button::new(text).selected(state.settings.is_some());
     let response = ui.add(button);
     response.clicked()
 }
@@ -794,97 +771,6 @@ pub fn notification(
                 ui.label(&shown.text);
             });
         });
-}
-
-pub fn config_error_box(
-    ctx: &egui::Context,
-    area: egui::Rect,
-    config_ui: Option<&mut ConfigUi>,
-    config_err: &Option<ConfigLoadError>,
-) {
-    let Some(config_ui) = config_ui else {
-        return;
-    };
-    let mut action_button = |ui: &mut egui::Ui, msg, action| {
-        if ui.button(msg).clicked() {
-            config_ui.action = Some(action);
-        }
-    };
-
-    let window = egui::Window::new("Config file errors")
-        .constrain_to(area)
-        .resizable(true)
-        .collapsible(false)
-        .vscroll(true);
-
-    match config_err {
-        None => {
-            let mut open = true;
-            window
-                .default_width(200.0)
-                .default_height(40.0)
-                .open(&mut open)
-                .show(ctx, |ui| {
-                    ui.label("Config file OK!");
-                    ui.horizontal(|ui| {
-                        action_button(ui, "Open config file", ConfigUiAction::OpenConfigFile);
-                        action_button(ui, "Reload config", ConfigUiAction::Reload);
-                    });
-                });
-            if !open {
-                config_ui.action = Some(ConfigUiAction::Close)
-            }
-        }
-        Some(error) => {
-            window
-                .default_width(400.0)
-                .default_height(300.0)
-                .show(ctx, |ui| {
-                    ui.label("Error loading the R-SNES configuration file");
-                    match error {
-                        ConfigLoadError::NoConfigPath => {
-                            ui.label("We don't even know where to look for a config file on your system");
-                            action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                        }
-                        ConfigLoadError::IoError(io_err, path) if matches!(io_err.kind(), NotFound) => {
-                            ui.horizontal(|ui| {
-                                ui.style_mut().spacing.item_spacing = Vec2::splat(4.0);
-                                ui.label("It seems like you have no config file at ");
-                                show_os_string(ui, path.as_os_str());
-                            });
-                            ui.label("Using the default config for now, please create an empty file at that path to silence this error");
-                            ui.horizontal(|ui| {
-                                action_button(ui, "Retry loading config", ConfigUiAction::Reload);
-                                action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                                action_button(ui, "Create empty config file", ConfigUiAction::CreateEmptyConfig);
-                                action_button(ui, "Create default config file", ConfigUiAction::CreateDefaultConfig);
-                            });
-                        }
-                        ConfigLoadError::IoError(io_err, _) => {
-                            ui.label(io_err.to_string());
-                            ui.horizontal(|ui| {
-                                action_button(ui, "Retry loading config", ConfigUiAction::Reload);
-                                action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                            });
-                        }
-                        ConfigLoadError::TomlError(toml_err, path) => {
-                            ui.horizontal(|ui| {
-                                ui.style_mut().spacing.item_spacing = Vec2::splat(4.0);
-                                ui.label("Your config file at ");
-                                show_os_string(ui, path.as_os_str());
-                                ui.label("isn't a valid R-SNES configuration file, see the error below:");
-                            });
-                            ui.code(toml_err.to_string());
-                            ui.horizontal(|ui| {
-                                action_button(ui, "Retry loading config", ConfigUiAction::Reload);
-                                action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                                action_button(ui, "Open config file", ConfigUiAction::OpenConfigFile);
-                            });
-                        }
-                    }
-                });
-        }
-    }
 }
 
 /// Recursively show errors and their sources
