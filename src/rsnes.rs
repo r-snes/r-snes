@@ -108,10 +108,10 @@ impl RSnesCore {
     pub fn load_rom<P: AsRef<Path>>(rom_path: &P) -> Result<Self, Box<dyn Error>> {
         let bus = Bus::new(rom_path)?;
         if let Some(warning) = bus.cart.chip_warning() {
-            eprintln!("warning: {warning}");
+            log::warn!("warning: {warning}");
         }
         if let Some(note) = bus.cart.chip_note() {
-            eprintln!("note: {note}");
+            log::info!("note: {note}");
         }
         let rom_checksum = crc32fast::hash(&bus.cart.rom);
         let cpu = CPU::poweron();

@@ -53,15 +53,14 @@ If you're unsure whether your idea falls within scope, **open an issue before st
 
 ## Development setup
 
-You will need:
+First, follow the [build guide](https://r-snes.github.io/r-snes/book/getting-started.html#from-source) to install Rust and SDL2 and to build R-SNES. Then, to contribute, you will also need:
 
-- **Rust 1.95.0** (the version used by CI), with the `rustfmt` and `clippy` components:
+- **Rust 1.95.0** or newer (which is the version used in CI; if you get new lints or formatting when using a more recent version, tell us, it's probably a sign we should update the version used in CI), with the `rustfmt` and `clippy` components:
 
   ```sh
   rustup toolchain install 1.95.0 --component rustfmt clippy
   ```
 
-- **SDL2** and **SDL2_image** development libraries (e.g. `libsdl2-dev` and `libsdl2-image-dev` on Debian/Ubuntu).
 - **cargo-tarpaulin**, used to run the tests and measure code coverage:
 
   ```sh
@@ -136,6 +135,8 @@ Since pull requests are squash-merged, **your PR title is used as the default co
 3. CI runs automatically on every push and pull request. **All checks must pass** before a PR can be merged.
 4. The PR is reviewed. Anyone is welcome to review pull requests and leave comments, but only approvals from [core team](#core-team) members count: a PR needs **2 core team approvals** before it can be merged.
 5. Once approved, the PR is **squashed and merged** by a core team member.
+
+**Response time:** we aim to reply to issues and pull requests as fast as possible, and at most within 2 to 3 business days.
 
 Squash-merging keeps the history of `main` short and readable: one commit per PR. The detailed commit history remains available on the PR itself if you need to dig into how a change was built.
 
