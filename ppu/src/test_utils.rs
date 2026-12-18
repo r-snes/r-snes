@@ -7,6 +7,18 @@ use crate::constants::FRAMEBUFFER_WIDTH;
 use crate::ppu::PPU;
 use crate::rendering::renderer::Renderer;
 
+// Writes `value` to a write-twice scroll register ($210D-$2114): low byte, then high byte.
+pub fn write_scroll(ppu: &mut PPU, addr: u16, value: u16) {
+    ppu.write(addr, (value & 0xFF) as u8);
+    ppu.write(addr, (value >> 8) as u8);
+}
+
+// Enables the layers `mask` on both the main (TM) and sub (TS) screens.
+pub fn enable(ppu: &mut PPU, mask: u8) {
+    ppu.write(0x212C, mask);
+    ppu.write(0x212D, mask);
+}
+
 // Writes sprite `i`'s table-1 entry (X low, Y, tile, attributes) through $2102-$2104.
 pub fn write_sprite(ppu: &mut PPU, i: u16, x: u8, y: u8, tile: u8, attr: u8) {
     let word = i * 2;
@@ -39,6 +51,11 @@ pub fn fill_tilemap(ppu: &mut PPU, map: usize, entry: u16) {
     for word in map..map + 0x400 {
         ppu.vram.memory[word] = entry;
     }
+}
+
+// Writes `entry` at (`col`, `row`) of the 32x32 tilemap at word `map`.
+pub fn set_tilemap_entry(ppu: &mut PPU, map: usize, col: usize, row: usize, entry: u16) {
+    ppu.vram.memory[map + row * 32 + col] = entry;
 }
 
 // Writes a BGR555 color into CGRAM `entry` through $2121/$2122.
@@ -88,4 +105,28 @@ pub fn fb_pixel(r: &Renderer, x: usize, y: usize) -> (u8, u8, u8) {
         "half-pixels of ({x}, {y}) differ"
     );
     left
+}
+
+// Renders framebuffer row `y` on a new renderer.
+pub fn render(ppu: &PPU, y: usize) -> Renderer {
+    let mut r = Renderer::new();
+    r.render_scanline(ppu, y);
+    r
+}
+
+// RGB of a BGR555 color at full brightness.
+pub fn rgb(color: u16) -> (u8, u8, u8) {
+    Renderer::apply_brightness(color, 15)
+}
+
+pub fn red() -> (u8, u8, u8) {
+    rgb(0x001F)
+}
+
+pub fn green() -> (u8, u8, u8) {
+    rgb(0x03E0)
+}
+
+pub fn blue() -> (u8, u8, u8) {
+    rgb(0x7C00)
 }

@@ -759,7 +759,9 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::ppu::PPU;
-    use crate::test_utils::{fb_dot, fb_half_pixel, fb_pixel, fill_tilemap, set_color};
+    use crate::test_utils::{
+        fb_dot, fb_half_pixel, fb_pixel, fill_tilemap, set_color, write_scroll,
+    };
 
     // Mode 1 z-order of low priority BG1 and BG2 tiles.
     const BG1_LOW: Priority = Priority::new(8);
@@ -1590,8 +1592,7 @@ mod tests {
         set_color(&mut ppu, 0x01, 0x001F);
 
         // Scroll x=256 -> screen x=0 maps to tile column 32 (screen 1).
-        ppu.write(0x210D, 0x00);
-        ppu.write(0x210D, 0x01);
+        write_scroll(&mut ppu, 0x210D, 256);
 
         r.render_scanline(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), Renderer::apply_brightness(0x001F, 15));
@@ -1614,8 +1615,7 @@ mod tests {
         set_color(&mut ppu, 0x01, 0x001F);
 
         // Scroll y=256 -> screen y=0 maps to tile row 32 (lower screen).
-        ppu.write(0x210E, 0x00);
-        ppu.write(0x210E, 0x01);
+        write_scroll(&mut ppu, 0x210E, 256);
 
         r.render_scanline(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), Renderer::apply_brightness(0x001F, 15));
@@ -1638,10 +1638,8 @@ mod tests {
         set_color(&mut ppu, 0x01, 0x001F);
 
         // Scroll x=256, y=256 -> screen (0,0) maps to tile (row 32, col 32) = SC3.
-        ppu.write(0x210D, 0x00);
-        ppu.write(0x210D, 0x01);
-        ppu.write(0x210E, 0x00);
-        ppu.write(0x210E, 0x01);
+        write_scroll(&mut ppu, 0x210D, 256);
+        write_scroll(&mut ppu, 0x210E, 256);
 
         r.render_scanline(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), Renderer::apply_brightness(0x001F, 15));
@@ -1664,10 +1662,8 @@ mod tests {
         set_color(&mut ppu, 0x01, 0x001F);
 
         // Scroll x=256, y=256 -> screen (0,0) maps to SC3.
-        ppu.write(0x210D, 0x00);
-        ppu.write(0x210D, 0x01);
-        ppu.write(0x210E, 0x00);
-        ppu.write(0x210E, 0x01);
+        write_scroll(&mut ppu, 0x210D, 256);
+        write_scroll(&mut ppu, 0x210E, 256);
 
         r.render_scanline(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), Renderer::apply_brightness(0x001F, 15));
@@ -1694,8 +1690,7 @@ mod tests {
         assert_eq!(fb_pixel(&r, 0, 0), Renderer::apply_brightness(0x001F, 15));
 
         // VOFS = -1 -> row 0 (empty) is shown instead: backdrop.
-        ppu.write(0x210E, 0xFF);
-        ppu.write(0x210E, 0x03);
+        write_scroll(&mut ppu, 0x210E, 0x03FF);
         let mut r = make_renderer();
         r.render_scanline(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), (0, 0, 0));
@@ -1716,8 +1711,7 @@ mod tests {
         ppu.write(0x210B, nba);
         ppu.write(0x212C, 0x01);
         // VOFS = -1 so framebuffer row 0 shows BG row 0.
-        ppu.write(0x210E, 0xFF);
-        ppu.write(0x210E, 0x03);
+        write_scroll(&mut ppu, 0x210E, 0x03FF);
 
         // Only CHR tiles 1 (top-right) and 17 (bottom-right) are opaque.
         for row in 0..8 {
@@ -1800,8 +1794,7 @@ mod tests {
         let black = (0, 0, 0);
         let mut ppu = make_ppu();
         setup_bg1_mosaic(&mut ppu, [0x0080; 8]);
-        ppu.write(0x210D, 0x07); // HOFS = 7: BG x 8 (opaque) is on screen x 1
-        ppu.write(0x210D, 0x00);
+        write_scroll(&mut ppu, 0x210D, 7); // BG x 8 (opaque) is on screen x 1
 
         let mut r = make_renderer();
         r.render_scanline(&ppu, 0);
