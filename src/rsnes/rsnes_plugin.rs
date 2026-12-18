@@ -302,30 +302,42 @@ impl RSnesCore {
                     ret.set_field(
                         ctx,
                         "write",
-                        Callback::from_fn(ctx.mutation(), move |ctx, _, mut stack| {
-                            let mut file_mut = write_clone.borrow_mut();
+                        // like the standard lua `file:write`: returns the file on success,
+                        // or `nil, message, errno` if writing fails
+                        Callback::from_fn_with(
+                            ctx.mutation(),
+                            ret,
+                            move |ret, ctx, _, mut stack| {
+                                let mut file_mut = write_clone.borrow_mut();
 
-                            stack[..].reverse();
-                            while let Some(value) = stack.pop_back() {
-                                let res = match value {
-                                    Value::String(s) => file_mut.write_all(s.as_bytes()),
-                                    Value::Integer(i) => {
-                                        file_mut.write_all(i.to_string().as_bytes())
+                                stack[..].reverse();
+                                while let Some(value) = stack.pop_back() {
+                                    let res = match value {
+                                        Value::String(s) => file_mut.write_all(s.as_bytes()),
+                                        Value::Integer(i) => {
+                                            file_mut.write_all(i.to_string().as_bytes())
+                                        }
+                                        Value::Number(f) => {
+                                            file_mut.write_all(f.to_string().as_bytes())
+                                        }
+                                        _ => Ok(()),
+                                    };
+                                    if let Err(e) = res {
+                                        stack.replace(
+                                            ctx,
+                                            (
+                                                Value::Nil,
+                                                format!("failed to write to {write_path}: {e}"),
+                                                e.raw_os_error().map(i64::from),
+                                            ),
+                                        );
+                                        return Ok(CallbackReturn::Return);
                                     }
-                                    Value::Number(f) => {
-                                        file_mut.write_all(f.to_string().as_bytes())
-                                    }
-                                    _ => Ok(()),
-                                };
-                                if let Err(e) = res {
-                                    return Err(piccolo::Error::Lua(LuaError(
-                                        format!("failed to write to {write_path}: {e}")
-                                            .into_value(ctx),
-                                    )));
                                 }
-                            }
-                            Ok(CallbackReturn::Return)
-                        }),
+                                stack.replace(ctx, *ret);
+                                Ok(CallbackReturn::Return)
+                            },
+                        ),
                     );
 
                     if options.can_seek() {
@@ -820,7 +832,12 @@ mod test {
 
         let mut plugin = file_plugin(
             &format!(r#"[{path_str}] = {{ mode = "truncate", create = true }}"#),
-            &format!(r#"rsnes.fs.files[{path_str}].write("abc", 12, 1.5)"#),
+            &format!(
+                r#"
+                local file = rsnes.fs.files[{path_str}]
+                assert(file.write("abc", 12, 1.5) == file, "write should return the file")
+                "#
+            ),
         );
         plugin.run_init().unwrap();
 
@@ -829,30 +846,16 @@ mod test {
 
     #[test]
     #[cfg(target_os = "linux")]
-    fn file_write_io_error_is_lua_error() {
+    fn file_write_io_error_returns_nil_and_message() {
         // writing to /dev/full always fails with ENOSPC
         let mut plugin = file_plugin(
             r#"["/dev/full"] = { mode = "start" }"#,
-            r#"rsnes.fs.files["/dev/full"].write("data")"#,
-        );
-
-        let err = plugin.run_init().unwrap_err();
-        assert!(
-            err.to_string().contains("failed to write to /dev/full"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    #[cfg(target_os = "linux")]
-    fn file_write_io_error_can_be_caught_with_pcall() {
-        let mut plugin = file_plugin(
-            r#"["/dev/full"] = { mode = "start" }"#,
             r#"
-            local ok, err = pcall(rsnes.fs.files["/dev/full"].write, "data")
-            assert(not ok, "write to /dev/full should fail")
+            local res, err, errno = rsnes.fs.files["/dev/full"].write("data")
+            assert(res == nil, "write to /dev/full should fail")
             local expected = "failed to write to /dev/full: "
             assert(string.sub(err, 1, #expected) == expected, err)
+            assert(errno == 28, "errno should be ENOSPC")
             "#,
         );
 
