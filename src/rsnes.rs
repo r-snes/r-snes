@@ -181,7 +181,7 @@ impl RSnesCore {
 
         match self.cpu.cycle_with_irqb(!self.bus.io.timeup_flag()) {
             CycleResult::Internal => {
-                self.cpu_master_cycles_to_wait = 6; // TODO : Confirm internal cpu cycle is 6 master cycles
+                self.cpu_master_cycles_to_wait = 6;
             }
             CycleResult::Read => {
                 let addr = *self.cpu.addr_bus();
@@ -189,7 +189,6 @@ impl RSnesCore {
 
                 self.cpu.data_bus = byte;
 
-                // Default to 6 cycles for now
                 self.cpu_master_cycles_to_wait = speed.cycles();
             }
             CycleResult::Write => {
@@ -198,10 +197,10 @@ impl RSnesCore {
 
                 let speed = self.bus.write(addr, byte, &mut self.ppu, &mut self.apu);
 
-                // Default to 6 cycles for now
                 self.cpu_master_cycles_to_wait = speed.cycles();
             }
         }
+        self.cpu_master_cycles_to_wait -= 1;
     }
 
     /// Advance the APU by however many of its own 1.024 MHz cycles are
