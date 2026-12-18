@@ -48,6 +48,7 @@ pub fn menu_bar(
         }
     };
 
+    let mut open_settings = false;
     let panel = egui::Panel::top("menu_bar")
         .show_separator_line(false)
         .show(ui, |ui| {
@@ -114,14 +115,9 @@ pub fn menu_bar(
                         &format!("{verb} config {info}"),
                         false,
                     );
-                    ui.separator();
-                    item(
-                        ui,
-                        Command::ToggleSettings,
-                        "Settings...",
-                        state.settings.is_some(),
-                    );
                 });
+
+                open_settings = settings_button(ui, state);
 
                 if data.paused {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -131,7 +127,18 @@ pub fn menu_bar(
             });
         });
 
+    if open_settings {
+        commands.push(Command::ToggleSettings);
+    }
     panel.response.rect.bottom()
+}
+
+/// The Settings entry of the menu bar: opens the settings page directly.
+/// Returns whether it was clicked.
+fn settings_button(ui: &mut egui::Ui, state: &GuiState) -> bool {
+    let button = egui::Button::new("Settings").selected(state.settings.is_some());
+    let response = ui.add(button);
+    response.clicked()
 }
 
 /// Decodes a SNES header size exponent into KiB. `0` means "none".
@@ -1006,6 +1013,13 @@ mod tests {
     }
 
     // ---- Menu bar ----
+
+    #[test]
+    fn test_the_menu_bar_opens_the_settings_directly() {
+        let mut harness = menu_harness(false);
+        click(&mut harness, "Settings");
+        assert_eq!(harness.state().commands, [Command::ToggleSettings]);
+    }
 
     #[test]
     fn the_menu_opens_the_save_state_window() {
