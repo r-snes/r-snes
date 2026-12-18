@@ -8,16 +8,20 @@
 //! It contains the main loop, which handles GUI events,
 //! emulation updates, and audio output.
 
+mod assets;
 mod audio;
+mod config;
 mod dma;
 mod gui;
 mod rsnes;
 mod save_state;
+
 #[cfg(test)]
 mod test_utils;
 
 use crate::{
     audio::GameAudio,
+    config::LoadedConfig,
     gui::{Gui, GuiFrameData, RSnesEvent, SlotAction, SnesButton},
     rsnes::{RSnesCore, RSnesEmu},
     save_state::{SaveStateError, slots::GameSaveStates},
@@ -29,6 +33,8 @@ use clap::Parser;
 #[cfg(feature = "plugins")]
 use plugins::plugin::Plugin;
 use std::{
+    error::Error,
+    ffi::OsString,
     fs, io,
     path::PathBuf,
     time::{Duration, Instant},
@@ -122,9 +128,6 @@ fn gui_emu_loop(
     let mut frame_nb = 0_u64;
     let exec_start = Instant::now();
 
-    // Close any overlays that might have been left open from the previous window.
-    gui.close_overlays();
-
     // A ROM needing an unsupported coprocessor still runs, but warn the user.
     if let Some(warning) = rsnes.bus.cart.chip_warning() {
         gui.pass_warning(warning);
@@ -156,11 +159,22 @@ fn gui_emu_loop(
     let closing_ev = 'emu_loop: loop {
         let frame_start = Instant::now();
 
-        // Emulation also stands still while a menu is open, so the game
-        // doesn't carry on unattended. The last frame stays on screen, and
-        // the device is paused with its queue intact, so resuming picks up
-        // exactly where the sound left off.
-        let running = !paused && !gui.menu_open();
+        let pause_when = gui.config().general.pause_when;
+        // Emulation stands still while a pause condition is met.
+        // The last frame stays on screen, and the device is paused with its
+        // queue intact, so resuming picks up exactly where the sound left off.
+        let running = ![
+            paused,
+            gui.navbar_open() && pause_when.contains(config::GuiContext::Navbar),
+            #[cfg(feature = "plugins")]
+            (gui.pending_perm_request() && pause_when.contains(config::GuiContext::PermRequest)),
+            gui.rom_info_open() && pause_when.contains(config::GuiContext::RomInfo),
+            gui.pending_error_popup() && pause_when.contains(config::GuiContext::ErrorPopup),
+            gui.save_state_picker_open() && pause_when.contains(config::GuiContext::SaveState),
+            gui.config_info_open() && pause_when.contains(config::GuiContext::ConfigInfo),
+        ]
+        .contains(&true);
+
         audio.set_running(gui, running);
 
         // run master cycles until the PPU completes a frame
@@ -339,12 +353,11 @@ fn gui_idle_loop(gui: &mut Gui, default_framebuffer: &ppu::rendering::RawFramebu
 
 fn gui_loop(
     mut rsnes_core: Option<RSnesCore>,
+    config_load: LoadedConfig,
 
     #[cfg(feature = "plugins")] mut plugin: Option<Plugin>,
 ) -> Result<(), String> {
-    let mut gui = gui::Gui::new()?;
-    const DEFAULT_FRAMEBUFFER: &ppu::rendering::RawFramebuffer =
-        include_bytes!("../assets/logo_framebuffer.raw");
+    let mut gui = gui::Gui::new(config_load)?;
 
     loop {
         // move out of the `Option` in case it's `Some`
@@ -353,7 +366,7 @@ fn gui_loop(
         // we leave the loop
         let ev = match rsnes_core.take() {
             None => {
-                let idle_exit = gui_idle_loop(&mut gui, DEFAULT_FRAMEBUFFER);
+                let idle_exit = gui_idle_loop(&mut gui, assets::DEFAULT_FRAMEBUFFER);
                 cfg_select! {
                     feature = "plugins" => {
                         let (ev, new_plugin) = idle_exit;
@@ -411,6 +424,60 @@ struct Cli {
     /// Disable logging altogether
     #[cfg_attr(feature = "cli", arg(long, default_value_t = false))]
     pub no_log: bool,
+    /// A custom config file path to use instead of the system default
+    #[cfg_attr(
+        feature = "cli",
+        arg(
+            long,
+            short = 'c',
+            value_name = "path/to/config.toml",
+            default_value_os_t
+        )
+    )]
+    pub config_file: ConfigPath,
+
+    /// Don't start the emulator, just check that the config file loads
+    /// properly. Prints an error message to the terminal in case of
+    /// failure (the error would otherwise be shown in the graphical window)
+    ///
+    /// Use together with `-c` to check a config file for correctness
+    #[cfg_attr(feature = "cli", arg(long, default_value_t = false))]
+    pub verify_config: bool,
+}
+
+// Special handling for the default of Cli's `config_file` field:
+// we want the default to use the path determined using `directories`,
+// but this is fallible too (in case we don't find a user's $HOME).
+// Plus clap is extra weird and wants to store the default value in
+// a lazy static (an OsString since we use `default_value_os_t`, it's
+// a String otherwise, which messes up non-UTF8 even if the underlying field
+// is a PathBuf).
+// So we have to define how to convert to and from this lazy OsString,
+// and we decide to use the empty string as a placeholder for None (when
+// `directories` failed to find a config dir), which should be fine because
+// the empty string would always be an invalid config path anyways
+#[derive(Clone)]
+struct ConfigPath(Option<PathBuf>);
+impl Default for ConfigPath {
+    fn default() -> Self {
+        Self(config::config_path())
+    }
+}
+impl From<OsString> for ConfigPath {
+    fn from(value: OsString) -> Self {
+        match value {
+            v if v.is_empty() => Self(None),
+            v => Self(Some(PathBuf::from(v))),
+        }
+    }
+}
+impl From<ConfigPath> for OsString {
+    fn from(value: ConfigPath) -> Self {
+        match value.0 {
+            None => "".into(),
+            Some(p) => p.into(),
+        }
+    }
 }
 
 fn main() -> Result<(), String> {
@@ -440,6 +507,22 @@ fn main() -> Result<(), String> {
         log::warn!("CLI feature disabled at compile time, CLI arguments are ignored");
     }
 
+    let config = config::LoadedConfig::load(cli.config_file.0);
+    if cli.verify_config {
+        if let Some(load_error) = &config.error {
+            println!("Config file error: {load_error}");
+            let mut rec_err: &dyn Error = &load_error;
+            while let Some(err) = rec_err.source() {
+                println!("Caused by: {err}");
+                rec_err = err;
+            }
+            std::process::exit(1)
+        } else {
+            println!("Config file OK");
+            std::process::exit(0)
+        }
+    };
+
     let emu = match cli.rom.as_ref().map(|path| (path, RSnesCore::load_rom(path))) {
         Some((path, Err(e))) => {
             log::error!("Error loading ROM provided from CLI path {path:?}: {e}");
@@ -459,9 +542,9 @@ fn main() -> Result<(), String> {
                 Some((_, Ok(p))) => Some(p),
                 None => None,
             };
-            gui_loop(emu, plugin)
+            gui_loop(emu, config, plugin)
         },
-        _ => gui_loop(emu),
+        _ => gui_loop(emu, config),
     }
 }
 
