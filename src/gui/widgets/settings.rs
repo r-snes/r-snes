@@ -1,16 +1,18 @@
 use egui_sdl2::egui::{self, RichText};
 use enumset::EnumSet;
 
-use crate::config::GuiContext;
 use crate::config::input::{InputBinding, Player, PlayerInput};
+use crate::config::{ConfigLoadError, GuiContext, LoadedConfig};
 use crate::gui::command::Command;
 use crate::gui::settings::{
     BindMode, BindTarget, SettingsAction, SettingsPage, SettingsTab, button_label,
 };
+use crate::gui::show_os_string::show_os_string;
 
 /// The settings page, filling what `ui` has left (everything under the menu
-/// bar), with its tabs along the top.
-pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage) {
+/// bar), with its tabs along the top. `file` is the loaded configuration
+/// file, shown in the general tab.
+pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage, config: &LoadedConfig) {
     egui::CentralPanel::default().frame(sheet_frame(ui)).show(ui, |ui| {
         let under_tabs = egui::Margin {
             bottom: ui.spacing().window_margin.top,
@@ -37,7 +39,7 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage) {
                 // Measured before anything can widen the content.
                 let row_width = ui.available_width();
                 match page.tab {
-                    SettingsTab::General => general_tab(ui, page),
+                    SettingsTab::General => general_tab(ui, page, config, row_width),
                     SettingsTab::Input => input_tab(ui, page, row_width),
                     SettingsTab::Hotkeys => hotkeys_tab(ui, page, row_width),
                 }
@@ -145,12 +147,13 @@ fn pause_reason(context: GuiContext) -> &'static str {
         GuiContext::ErrorPopup => "An error is shown",
         GuiContext::RomInfo => "The ROM information is shown",
         GuiContext::SaveState => "The save state window is open",
-        GuiContext::ConfigInfo => "The config info window is open",
         GuiContext::Settings => "The settings are open",
     }
 }
 
-fn general_tab(ui: &mut egui::Ui, page: &mut SettingsPage) {
+/// The general tab: where configuration file and main options are.
+fn general_tab(ui: &mut egui::Ui, page: &mut SettingsPage, config: &LoadedConfig, row_width: f32) {
+    let right_edge = ui.cursor().min.x + row_width;
     ui.add_space(6.0);
     egui::Grid::new("settings_general")
         .num_columns(2)
@@ -171,7 +174,68 @@ fn general_tab(ui: &mut egui::Ui, page: &mut SettingsPage) {
                 }
             });
             ui.end_row();
+
+            ui.label("Configuration file");
+            ui.vertical(|ui| {
+                ui.set_max_width(right_edge - ui.cursor().min.x);
+                config_file(ui, page, config);
+            });
+            ui.end_row();
         });
+}
+
+/// Where the settings are saved, why the file couldn't be loaded if so,
+/// and buttons to reload, open or create it.
+fn config_file(ui: &mut egui::Ui, page: &mut SettingsPage, config: &LoadedConfig) {
+    let warn = ui.visuals().warn_fg_color;
+    let Some(path) = &config.path else {
+        let text = "No folder was found to keep it in, so the settings can't be saved.";
+        ui.add(egui::Label::new(RichText::new(text).color(warn)).wrap());
+        return;
+    };
+    show_os_string(ui, path.as_os_str());
+
+    let missing = config.error.as_ref().is_some_and(ConfigLoadError::is_missing_file);
+    if missing {
+        let text = "Not created yet: the default settings are used, and saving creates it.";
+        ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
+    }
+    match config.problem() {
+        Some(ConfigLoadError::TomlError(error, _)) => {
+            let text = "It has an error, so the default settings are used. \
+                Saving replaces it with the settings shown here.";
+            ui.add(egui::Label::new(RichText::new(text).color(warn)).wrap());
+            ui.code(error.to_string());
+        }
+        Some(ConfigLoadError::IoError(error, _)) => {
+            let text = format!("It couldn't be read, so the default settings are used: {error}");
+            ui.add(egui::Label::new(RichText::new(text).color(warn)).wrap());
+        }
+        Some(ConfigLoadError::NoConfigPath) | None => {}
+    }
+
+    ui.horizontal(|ui| {
+        let reload = ui
+            .button("Reload")
+            .on_hover_text("Reads the file again. Unsaved changes are lost.");
+        if reload.clicked() {
+            page.action = Some(SettingsAction::ReloadConfig);
+        }
+        if missing {
+            let create = ui
+                .button("Create file")
+                .on_hover_text("Writes every default setting in the file.");
+            if create.clicked() {
+                page.action = Some(SettingsAction::CreateConfigFile);
+            }
+        } else if ui
+            .button("Open file")
+            .on_hover_text("Opens the file with the default editing app")
+            .clicked()
+        {
+            page.action = Some(SettingsAction::OpenConfigFile);
+        }
+    });
 }
 
 /// The input tab: a player picker, then one row per SNES button of that
@@ -477,7 +541,7 @@ mod tests {
         let mut harness = Harness::builder()
             .with_size(crate::gui::Gui::START_GAME_AREA)
             .build_ui_state(
-                |ui, page: &mut SettingsPage| settings_page(ui, page),
+                |ui, page: &mut SettingsPage| settings_page(ui, page, &LoadedConfig::default()),
                 SettingsPage::new(RSnesConfig::default()),
             );
         harness.run();
@@ -572,6 +636,72 @@ mod tests {
         harness.run();
         click(&mut harness, "Reset to defaults");
         assert!(!harness.state().has_changes());
+    }
+
+    /// The general tab, showing `file` as the loaded configuration file.
+    fn file_harness(file: LoadedConfig) -> Harness<'static, (SettingsPage, LoadedConfig)> {
+        let mut harness = Harness::builder()
+            .with_size(crate::gui::Gui::START_GAME_AREA)
+            .build_ui_state(
+                |ui, (page, file): &mut (SettingsPage, LoadedConfig)| settings_page(ui, page, file),
+                (SettingsPage::new(RSnesConfig::default()), file),
+            );
+        harness.run();
+        harness
+    }
+
+    fn failed_load(error: ConfigLoadError) -> LoadedConfig {
+        LoadedConfig {
+            path: Some("r-snes_config.toml".into()),
+            error: Some(error),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_a_missing_config_file_can_be_created() {
+        let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let mut harness = file_harness(failed_load(ConfigLoadError::IoError(
+            not_found,
+            "r-snes_config.toml".into(),
+        )));
+        harness.get_by_label_contains("Not created yet");
+        assert!(harness.query_by_label("Open file").is_none());
+
+        click(&mut harness, "Create file");
+        assert_eq!(
+            harness.state().0.action,
+            Some(SettingsAction::CreateConfigFile)
+        );
+    }
+
+    #[test]
+    fn test_a_broken_config_file_shows_its_error_and_opens() {
+        let error = toml::de::from_str::<RSnesConfig>("nope").unwrap_err();
+        let mut harness = file_harness(failed_load(ConfigLoadError::TomlError(
+            error,
+            "r-snes_config.toml".into(),
+        )));
+        harness.get_by_label_contains("It has an error");
+
+        click(&mut harness, "Open file");
+        assert_eq!(
+            harness.state().0.action,
+            Some(SettingsAction::OpenConfigFile)
+        );
+    }
+
+    #[test]
+    fn test_reload_asks_to_read_the_file_again() {
+        let mut harness = file_harness(LoadedConfig {
+            path: Some("r-snes_config.toml".into()),
+            ..Default::default()
+        });
+        harness.get_by_label("r-snes_config.toml");
+        assert!(harness.query_by_label("Create file").is_none());
+
+        click(&mut harness, "Reload");
+        assert_eq!(harness.state().0.action, Some(SettingsAction::ReloadConfig));
     }
 
     #[test]

@@ -33,6 +33,12 @@ impl LoadedConfig {
     pub fn reload(&self) -> Self {
         Self::load(self.path.clone())
     }
+
+    /// The error that kept the file from loading, unless it just doesn't
+    /// exist yet.
+    pub fn problem(&self) -> Option<&ConfigLoadError> {
+        self.error.as_ref().filter(|e| !e.is_missing_file())
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, Serialize)]
@@ -67,7 +73,6 @@ fn gui_context_default_values() -> EnumSet<GuiContext> {
         GuiContext::RomInfo |
         GuiContext::ErrorPopup |
         GuiContext::SaveState |
-        GuiContext::ConfigInfo |
         GuiContext::Settings |
     )
 }
@@ -81,7 +86,8 @@ pub enum GuiContext {
     ErrorPopup,
     RomInfo,
     SaveState,
-    ConfigInfo,
+    /// Called config_info before the settings page replaced the config window.
+    #[serde(alias = "config_info")]
     Settings,
 }
 
@@ -90,6 +96,13 @@ pub enum ConfigLoadError {
     NoConfigPath,
     IoError(std::io::Error, PathBuf),
     TomlError(toml::de::Error, PathBuf),
+}
+
+impl ConfigLoadError {
+    /// Whether the file doesn't exist yet.
+    pub fn is_missing_file(&self) -> bool {
+        matches!(self, Self::IoError(e, _) if e.kind() == std::io::ErrorKind::NotFound)
+    }
 }
 
 impl std::fmt::Display for ConfigLoadError {
@@ -272,6 +285,15 @@ mod test {
     fn test_the_settings_pause_the_game_by_default() {
         let pause_when = RSnesConfig::default().general.pause_when;
         assert!(pause_when.contains(GuiContext::Settings));
+    }
+
+    #[test]
+    fn test_config_info_is_read_as_settings() {
+        let config = toml::de::from_str::<RSnesConfig>("general.pause_when = [\"config_info\"]");
+        assert_eq!(
+            config.unwrap().general.pause_when,
+            enum_set![GuiContext::Settings]
+        );
     }
 
     #[test]

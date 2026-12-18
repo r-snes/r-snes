@@ -219,6 +219,12 @@ pub enum SettingsAction {
     Close,
     /// Use the draft and write it to the config file.
     Save,
+    /// Read the config file again.
+    ReloadConfig,
+    /// Open the config file in the app that edits it.
+    OpenConfigFile,
+    /// Create the config file with every default setting written out.
+    CreateConfigFile,
 }
 
 /// The settings page, open over the game.
@@ -251,6 +257,14 @@ impl SettingsPage {
     /// Whether the draft differs from the saved configuration.
     pub fn has_changes(&self) -> bool {
         self.draft != self.saved
+    }
+
+    /// Shows `config` as saved, like when the page opens. Unsaved changes
+    /// are lost.
+    pub fn load(&mut self, config: RSnesConfig) {
+        self.draft = config.clone();
+        self.saved = config;
+        self.listening = None;
     }
 
     /// Throws away the unsaved changes.

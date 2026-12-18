@@ -579,7 +579,6 @@ pub struct HotkeysConfig {
     pub undo_load_state: Vec<InputBinding>,
     pub save_state_window: Vec<InputBinding>,
     pub reload_config: Vec<InputBinding>,
-    pub config_info: Vec<InputBinding>,
     pub settings: Vec<InputBinding>,
     pub load_plugin: Vec<InputBinding>,
     pub run_plugin: Vec<InputBinding>,
@@ -600,7 +599,6 @@ impl HotkeysConfig {
             Command::UndoLoadState => &self.undo_load_state,
             Command::ChooseSaveState => &self.save_state_window,
             Command::ReloadConfig => &self.reload_config,
-            Command::ToggleConfigErrors => &self.config_info,
             Command::ToggleSettings => &self.settings,
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => &self.load_plugin,
@@ -622,7 +620,6 @@ impl HotkeysConfig {
             Command::UndoLoadState => &mut self.undo_load_state,
             Command::ChooseSaveState => &mut self.save_state_window,
             Command::ReloadConfig => &mut self.reload_config,
-            Command::ToggleConfigErrors => &mut self.config_info,
             Command::ToggleSettings => &mut self.settings,
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => &mut self.load_plugin,
@@ -661,7 +658,6 @@ impl Default for HotkeysConfig {
             undo_load_state: vec![I::key_with(SdlKeycode::F3, Modifier::Ctrl)],
             save_state_window: vec![I::key(SdlKeycode::F4)],
             reload_config: vec![I::key_with(SdlKeycode::T, Modifier::Ctrl)],
-            config_info: vec![I::key_with(SdlKeycode::E, Modifier::Ctrl)],
             settings: vec![I::key_with(SdlKeycode::Comma, Modifier::Ctrl)],
             load_plugin: vec![I::key_with(SdlKeycode::P, Modifier::Ctrl)],
             run_plugin: vec![I::key(SdlKeycode::R)],

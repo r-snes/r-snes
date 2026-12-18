@@ -29,8 +29,6 @@ use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREE
 use crate::config::input::Player;
 #[cfg(not(tarpaulin_include))]
 use crate::config::{self, LoadedConfig, RSnesConfig};
-#[cfg(not(tarpaulin_include))]
-use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
 use command::Command;
@@ -357,6 +355,9 @@ impl Gui {
         match action {
             SettingsAction::Close => self.state.settings = None,
             SettingsAction::Save => self.state.save_settings(),
+            SettingsAction::ReloadConfig => self.state.reload_config(),
+            SettingsAction::OpenConfigFile => self.open_config_file(),
+            SettingsAction::CreateConfigFile => self.create_config_file(),
         }
     }
 
@@ -421,11 +422,6 @@ impl Gui {
     /// Whether the settings page is open
     pub fn settings_open(&self) -> bool {
         self.state.settings.is_some()
-    }
-
-    /// Returns whether the config info window is open
-    pub fn config_info_open(&self) -> bool {
-        self.state.config_ui.is_some()
     }
 
     /// Whether the ROM info window is open
@@ -506,12 +502,6 @@ impl Gui {
             Command::ToggleSettings => {
                 self.state.settings =
                     Some(SettingsPage::new(self.state.config_load.config.clone()));
-            }
-            Command::ToggleConfigErrors => {
-                self.state.config_ui = match self.state.config_ui {
-                    None => Some(Default::default()),
-                    Some(_) => None,
-                };
             }
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => self.load_plugin_dialog(),
@@ -724,12 +714,6 @@ impl Gui {
         widgets::warning_box(ctx, area, &mut state.warning_popup);
         widgets::save_state_picker(ctx, area, &mut state.save_state_picker);
         widgets::notification(ctx, area, &mut state.notification);
-        widgets::config_error_box(
-            ctx,
-            area,
-            state.config_ui.as_mut(),
-            &state.config_load.error,
-        );
         #[cfg(feature = "plugins")]
         widgets::plugin_perm_request(
             ctx,
@@ -755,7 +739,7 @@ impl Gui {
         self.egui_canvas.run_ui(|ui| {
             menu_bar_bottom = widgets::menu_bar(ui, &self.state, &data, &mut commands);
             if let Some(settings) = &mut self.state.settings {
-                widgets::settings::settings_page(ui, settings);
+                widgets::settings::settings_page(ui, settings, &self.state.config_load);
             }
             // Windows may cover the game, but not the menu bar.
             let mut area = ui.ctx().content_rect();
@@ -771,11 +755,6 @@ impl Gui {
                 self.state.save_state_picker = None;
             }
             events.push(RSnesEvent::SlotAction(action));
-        }
-        if let Some(config_info) = &mut self.state.config_ui
-            && let Some(action) = config_info.action.take()
-        {
-            self.run_config_ui_action(action);
         }
         if let Some(settings) = &mut self.state.settings
             && let Some(action) = settings.action.take()
@@ -860,55 +839,43 @@ impl Gui {
         }
     }
 
-    fn run_config_ui_action(&mut self, action: ConfigUiAction) {
-        match action {
-            ConfigUiAction::Close => self.state.config_ui = None,
-            ConfigUiAction::Reload => self.state.reload_config(),
-            ConfigUiAction::CreateEmptyConfig => {
-                if self.create_new_config().is_some() {
-                    self.state.reload_config();
-                }
+    /// Creates the config file with every default setting written out, and
+    /// loads it. Never overwrites a file.
+    fn create_config_file(&mut self) {
+        let Some((path, mut file)) = self.create_new_config() else {
+            return;
+        };
+        match file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()) {
+            Ok(()) => {
+                drop(file);
+                self.state.reload_config();
             }
-            ConfigUiAction::CreateDefaultConfig => {
-                let Some((path, mut file)) = self.create_new_config() else {
-                    return;
-                };
-                match file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()) {
-                    Ok(()) => {
-                        drop(file);
-                        self.state.reload_config();
-                    }
-                    Err(write_err) => match std::fs::remove_file(path) {
-                        Ok(()) => self.pass_error(Box::new(write_err)),
-                        Err(rm_err) => {
-                            let path = format!("{path:?}");
-                            self.pass_error(
-                                format!(
-                                    "\
-                                Failed to create default config. \n\
-                                The config file {path} was successfully created, \
-                                but we failed to write in it because of [{write_err}], \
-                                then tried to remove it since it might contain invalid data, \
-                                and that failed too: [{rm_err}]\n\
-                                You may try to remove or clean up the file yourself."
-                                )
-                                .into(),
-                            );
-                        }
-                    },
+            Err(write_err) => match std::fs::remove_file(path) {
+                Ok(()) => self.pass_error(Box::new(write_err)),
+                Err(rm_err) => {
+                    let path = format!("{path:?}");
+                    self.pass_error(
+                        format!(
+                            "\
+                        Failed to create default config. \n\
+                        The config file {path} was successfully created, \
+                        but we failed to write in it because of [{write_err}], \
+                        then tried to remove it since it might contain invalid data, \
+                        and that failed too: [{rm_err}]\n\
+                        You may try to remove or clean up the file yourself."
+                        )
+                        .into(),
+                    );
                 }
-            }
-            ConfigUiAction::OpenConfigFile => {
-                if let Some(path) = &self.state.config_load.path {
-                    self.unwrap_result(opener::open(path))
-                } else {
-                    // only fails when we don't have a path for the config file,
-                    // trying to reload will open the config error box or show
-                    // a notification that the config file is still invalid if
-                    // it was already open
-                    self.state.reload_config();
-                }
-            }
+            },
+        }
+    }
+
+    /// Opens the config file with the default application for editing.
+    fn open_config_file(&mut self) {
+        match &self.state.config_load.path {
+            Some(path) => self.unwrap_result(opener::open(path)),
+            None => self.pass_error(Box::new(config::ConfigLoadError::NoConfigPath)),
         }
     }
 }

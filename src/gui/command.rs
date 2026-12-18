@@ -30,8 +30,6 @@ pub enum Command {
     ChooseSaveState,
     /// Reload the configuration from the filesystem
     ReloadConfig,
-    /// Show or hide the config error window.
-    ToggleConfigErrors,
     /// Open the settings page, or close it if it is open.
     ToggleSettings,
     /// Pick a Lua plugin with a file dialog. Only possible with no game running,
@@ -56,7 +54,6 @@ impl Command {
         Command::LoadLatestState,
         Command::UndoLoadState,
         Command::ChooseSaveState,
-        Command::ToggleConfigErrors,
         Command::ReloadConfig,
         Command::ToggleSettings,
         #[cfg(feature = "plugins")]
@@ -79,7 +76,6 @@ impl Command {
             Command::UndoLoadState => "Undo load",
             Command::ChooseSaveState => "Save state window",
             Command::ReloadConfig => "Reload configuration file",
-            Command::ToggleConfigErrors => "Config info window",
             Command::ToggleSettings => "Settings",
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => "Load plugin",
@@ -102,10 +98,6 @@ impl Command {
             | Command::LoadLatestState
             | Command::UndoLoadState
             | Command::ChooseSaveState => rom_loaded,
-
-            // we allow the user to open the config error box even when there's no error
-            // so that they can see the "Config file OK" message
-            Command::ToggleConfigErrors => true,
 
             Command::ReloadConfig | Command::ToggleSettings => true,
             #[cfg(feature = "plugins")]
