@@ -1,4 +1,5 @@
 pub mod command;
+pub mod show_os_string;
 pub mod state;
 #[cfg(test)]
 mod test_utils;
@@ -6,8 +7,9 @@ pub mod widgets;
 
 use std::error::Error;
 #[cfg(not(tarpaulin_include))]
-use std::fmt::Display;
-use std::path::PathBuf;
+use std::io::Write;
+#[cfg(not(tarpaulin_include))]
+use std::path::{Path, PathBuf};
 
 use egui_sdl2::canvas::EguiCanvas;
 use egui_sdl2::{egui, sdl2};
@@ -22,10 +24,14 @@ use sdl2::video::Window;
 
 use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH};
 
+#[cfg(not(tarpaulin_include))]
+use crate::config::{self, LoadedConfig, RSnesConfig};
+#[cfg(not(tarpaulin_include))]
+use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
 use command::Command;
-use state::{GuiState, Notification, PickerContent, PickerEntry, SaveStatePicker};
+use state::{GuiState, PickerContent, PickerEntry, SaveStatePicker};
 
 #[cfg(feature = "plugins")]
 use plugins::plugin::Plugin;
@@ -251,7 +257,7 @@ impl Gui {
     /// Size of the game area in the smallest window: the SNES screen.
     pub const MIN_GAME_AREA: egui::Vec2 = egui::vec2(SCREEN_WIDTH as f32, SCREEN_HEIGHT as f32);
 
-    pub fn new() -> Result<Self, String> {
+    pub fn new(config_load: LoadedConfig) -> Result<Self, String> {
         let sdl_ctx = sdl2::init()?;
         let video_subsystem = sdl_ctx.video()?;
 
@@ -275,6 +281,7 @@ impl Gui {
 
         let canvas = window.into_canvas().build().map_err(|e| e.to_string())?;
         let egui_canvas = EguiCanvas::new(&canvas);
+        Self::setup_fonts(&egui_canvas.ctx);
         let event_pump = sdl_ctx.event_pump()?;
 
         let audio_subsystem = sdl_ctx.audio()?;
@@ -307,11 +314,22 @@ impl Gui {
             event_pump,
             audio_queue,
             framebuffer_texture: None,
-            state: GuiState::default(),
+            state: GuiState::new(config_load),
             _controller_subsystem: controller_subsystem,
             controller,
             stick_dirs: StickDirs::default(),
         })
+    }
+
+    // Setup fonts (call once during initialization)
+    fn setup_fonts(ctx: &egui::Context) {
+        let mut fonts = egui::FontDefinitions::default();
+        egui_phosphor_icons::add_fonts(&mut fonts);
+        ctx.set_fonts(fonts);
+    }
+
+    pub fn config(&self) -> &RSnesConfig {
+        &self.state.config_load.config
     }
 
     /// Whether a menu (or any other egui popup) is open.
@@ -319,9 +337,11 @@ impl Gui {
         egui::Popup::is_any_open(&self.egui_canvas.ctx)
     }
 
-    /// Whether a menu or a window is open.
-    pub fn menu_open(&self) -> bool {
-        self.popup_open() || self.state.any_open()
+    /// Whether the navbar is open
+    pub fn navbar_open(&self) -> bool {
+        // for now, the navbar (menu bar) is the only thing which creates pop-ups,
+        // so we can just forward this
+        self.popup_open()
     }
 
     /// Opens the save state window.
@@ -344,9 +364,36 @@ impl Gui {
     }
 
     /// Shows a short message over the game for a moment.
-    pub fn notify(&mut self, text: impl Display) {
-        self.state.notification = Some(Notification::new(text.to_string()));
-        log::info!("Notification: {text}")
+    pub fn notify(&mut self, text: impl ToString) {
+        let text = text.to_string();
+        log::info!("Notification: {text}");
+        self.state.notify(text);
+    }
+
+    /// Returns whether there is a perm request open
+    #[cfg(feature = "plugins")]
+    pub fn pending_perm_request(&self) -> bool {
+        self.state.pending_plugin.is_some()
+    }
+
+    /// Returns whether there is an error popup open
+    pub fn pending_error_popup(&self) -> bool {
+        self.state.error_popup.is_some()
+    }
+
+    /// Returns whether the save state picker is open
+    pub fn save_state_picker_open(&self) -> bool {
+        self.state.save_state_picker.is_some()
+    }
+
+    /// Returns whether the config info window is open
+    pub fn config_info_open(&self) -> bool {
+        self.state.config_ui.is_some()
+    }
+
+    /// Whether the ROM info window is open
+    pub fn rom_info_open(&self) -> bool {
+        self.state.show_rom_info
     }
 
     /// Sets the SDL2 window title. Pass `None` to reset to the default.
@@ -417,6 +464,13 @@ impl Gui {
             }
             Command::ChooseSaveState => out.push(RSnesEvent::ChooseSaveState),
             Command::UndoLoadState => out.push(RSnesEvent::UndoLoadState),
+            Command::ReloadConfig => self.state.reload_config(),
+            Command::ToggleConfigErrors => {
+                self.state.config_ui = match self.state.config_ui {
+                    None => Some(Default::default()),
+                    Some(_) => None,
+                };
+            }
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => self.load_plugin_dialog(),
             #[cfg(feature = "plugins")]
@@ -739,6 +793,12 @@ impl Gui {
         widgets::warning_box(ctx, area, &mut state.warning_popup);
         widgets::save_state_picker(ctx, area, &mut state.save_state_picker);
         widgets::notification(ctx, area, &mut state.notification);
+        widgets::config_error_box(
+            ctx,
+            area,
+            state.config_ui.as_mut(),
+            &state.config_load.error,
+        );
         #[cfg(feature = "plugins")]
         widgets::plugin_perm_request(
             ctx,
@@ -777,6 +837,11 @@ impl Gui {
                 self.state.save_state_picker = None;
             }
             events.push(RSnesEvent::SlotAction(action));
+        }
+        if let Some(config_info) = &mut self.state.config_ui
+            && let Some(action) = config_info.action.take()
+        {
+            self.run_config_ui_action(action);
         }
 
         let ctx = &self.egui_canvas.ctx;
@@ -823,6 +888,87 @@ impl Gui {
             Err(e) => {
                 self.pass_error(Box::new(e));
                 Default::default()
+            }
+        }
+    }
+
+    fn create_new_config(&mut self) -> Option<(&Path, std::fs::File)> {
+        let Some(path) = self.state.config_load.path.as_ref() else {
+            self.pass_error(Box::new(config::ConfigLoadError::NoConfigPath));
+            return None;
+        };
+
+        if let Some(parent) = path.parent() {
+            match std::fs::create_dir_all(parent) {
+                Ok(()) => (),
+                Err(e) => {
+                    self.pass_error(Box::new(e));
+                    return None;
+                }
+            }
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+            Ok(file) => {
+                let Some(path) = self.state.config_load.path.as_ref() else {
+                    unreachable!()
+                };
+                Some((path, file))
+            }
+            Err(e) => {
+                self.pass_error(Box::new(e));
+                None
+            }
+        }
+    }
+
+    fn run_config_ui_action(&mut self, action: ConfigUiAction) {
+        match action {
+            ConfigUiAction::Close => self.state.config_ui = None,
+            ConfigUiAction::Reload => self.state.reload_config(),
+            ConfigUiAction::CreateEmptyConfig => {
+                if self.create_new_config().is_some() {
+                    self.state.reload_config();
+                }
+            }
+            ConfigUiAction::CreateDefaultConfig => {
+                let Some((path, mut file)) = self.create_new_config() else {
+                    return;
+                };
+                match file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()) {
+                    Ok(()) => {
+                        drop(file);
+                        self.state.reload_config();
+                    }
+                    Err(write_err) => match std::fs::remove_file(path) {
+                        Ok(()) => self.pass_error(Box::new(write_err)),
+                        Err(rm_err) => {
+                            let path = format!("{path:?}");
+                            self.pass_error(
+                                format!(
+                                    "\
+                                Failed to create default config. \n\
+                                The config file {path} was successfully created, \
+                                but we failed to write in it because of [{write_err}], \
+                                then tried to remove it since it might contain invalid data, \
+                                and that failed too: [{rm_err}]\n\
+                                You may try to remove or clean up the file yourself."
+                                )
+                                .into(),
+                            );
+                        }
+                    },
+                }
+            }
+            ConfigUiAction::OpenConfigFile => {
+                if let Some(path) = &self.state.config_load.path {
+                    self.unwrap_result(opener::open(path))
+                } else {
+                    // only fails when we don't have a path for the config file,
+                    // trying to reload will open the config error box or show
+                    // a notification that the config file is still invalid if
+                    // it was already open
+                    self.state.reload_config();
+                }
             }
         }
     }

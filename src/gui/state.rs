@@ -7,6 +7,8 @@ use egui_sdl2::egui;
 use plugins::plugin::Plugin;
 
 use super::SlotAction;
+use crate::config::LoadedConfig;
+use crate::gui::widgets::config::ConfigUi;
 
 /// What a slot of the picker holds.
 pub enum PickerContent {
@@ -194,6 +196,9 @@ pub struct GuiState {
     /// The message shown over the game, if any. Not an overlay: it neither
     /// pauses the game nor takes Escape.
     pub notification: Option<Notification>,
+
+    pub config_load: LoadedConfig,
+    pub config_ui: Option<super::widgets::config::ConfigUi>,
 }
 
 impl GuiState {
@@ -209,6 +214,7 @@ impl GuiState {
         self.warning_popup = None;
         self.save_state_picker = None;
         self.notification = None;
+        self.config_ui = None;
         #[cfg(feature = "plugins")]
         {
             self.pending_plugin = None;
@@ -216,16 +222,51 @@ impl GuiState {
         was_open
     }
 
-    pub fn any_open(&self) -> bool {
-        let mut open = self.show_rom_info
-            || self.error_popup.is_some()
-            || self.save_state_picker.is_some()
-            || self.warning_popup.is_some();
-        #[cfg(feature = "plugins")]
-        {
-            open = open || self.pending_plugin.is_some();
+    /// Creates a new [`GuiState`] with the result of loading a config file
+    pub fn new(config_load: LoadedConfig) -> Self {
+        let mut self_ = Self::default();
+        self_.apply_config_load_result(config_load);
+
+        self_
+    }
+
+    /// Fully reload the configuration file from the filesystem, and
+    /// set the GUI state to match the result of the load
+    pub fn reload_config(&mut self) {
+        let was_error = self.config_load.error.is_some();
+        self.apply_config_load_result(self.config_load.reload());
+        let error_now = self.config_load.error.is_some();
+
+        if was_error && error_now {
+            self.notify("Config file is still invalid".to_owned());
         }
-        open
+        if !was_error && !error_now {
+            self.notify("Config file reloaded".to_owned());
+        }
+    }
+
+    fn apply_config_load_result(&mut self, config_load: LoadedConfig) {
+        self.config_load = config_load;
+
+        // (re-)open the config UI in case there is an error loading the file
+        self.config_ui = self.config_load.error.is_some().then_some(ConfigUi::default());
+    }
+
+    pub fn any_open(&self) -> bool {
+        [
+            self.show_rom_info,
+            self.error_popup.is_some(),
+            self.save_state_picker.is_some(),
+            self.warning_popup.is_some(),
+            self.config_ui.is_some(),
+            #[cfg(feature = "plugins")]
+            self.pending_plugin.is_some(),
+        ]
+        .contains(&true)
+    }
+
+    pub fn notify(&mut self, msg: impl ToString) {
+        self.notification = Some(Notification::new(msg.to_string()))
     }
 }
 
