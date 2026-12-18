@@ -471,11 +471,13 @@ impl Renderer {
         };
 
         let enable = 0x2000 << bg;
-        // The horizontal value keeps the fine scroll (low 3 bits) of the BG.
-        let h = if h_entry & enable != 0 {
-            (h_entry & 0x03F8) | (hofs & 7)
-        } else {
+        // The value replaces bits 3-9 of the scroll. In BG hires, the scroll is 2 * HOFS.
+        let h = if h_entry & enable == 0 {
             hofs
+        } else if ppu.regs.bg_hires() {
+            ((h_entry & 0x03F8) | ((hofs << 1) & 7)) >> 1
+        } else {
+            (h_entry & 0x03F8) | (hofs & 7)
         };
         let v = if v_entry & enable != 0 {
             v_entry & 0x03FF

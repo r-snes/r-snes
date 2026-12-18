@@ -9,6 +9,8 @@
 //! column of BG1 (offset-per-tile, two rows like mode 2, see `Renderer::opt_scroll`).
 //! A column is 8 pixels, one 16x8 tile of BG1. BG3 tiles are 8 pixels wide too,
 //! even with 16x16 tiles: an entry never covers 2 columns.
+//! Horizontal values count half-pixels: they replace bits 3-9 of 2 * HOFS, so 8 moves a
+//! column by half a tile, and only bits 0-1 of HOFS are kept.
 
 use crate::ppu::PPU;
 use crate::rendering::renderer::{BgParams, BitDepth, Layer, Priority, Renderer};
@@ -484,12 +486,12 @@ mod tests {
         ppu.vram.memory[BG3_MAP + row * 32 + col] = entry;
     }
 
-    // Row 0 holds the horizontal values, in full pixels: screen column 1 (x 8-15) gets
-    // HOFS 24 and shows tilemap column 4. Column 2 keeps the normal scroll.
+    // Row 0 holds the horizontal values, in half-pixels: 48 moves screen column 1 (x 8-15)
+    // by 24 pixels, to tilemap column 4. Column 2 keeps the normal scroll.
     #[test]
     fn test_mode6_opt_horizontal() {
         let mut ppu = make_ppu_opt(0x06);
-        set_bg3_entry(&mut ppu, 0, 0, 0x2000 | 24);
+        set_bg3_entry(&mut ppu, 0, 0, 0x2000 | 48);
 
         let r = render(&ppu);
         assert_eq!(fb_pixel(&r, 7, 0), red());
@@ -503,12 +505,43 @@ mod tests {
     fn test_mode6_opt_first_column_never_changes() {
         let mut ppu = make_ppu_opt(0x06);
         for col in 0..32 {
-            set_bg3_entry(&mut ppu, col, 0, 0x2000 | 24);
+            set_bg3_entry(&mut ppu, col, 0, 0x2000 | 48);
         }
 
         let r = render(&ppu);
         assert_eq!(fb_pixel(&r, 7, 0), red());
         assert_eq!(fb_pixel(&r, 8, 0), blue());
+    }
+
+    // A value of 8 half-pixels moves the column by half a tile: x 8-11 show the right half
+    // of tilemap column 1 (red), x 12-15 the left half of column 2 (blue).
+    #[test]
+    fn test_mode6_opt_horizontal_half_tile() {
+        let mut ppu = make_ppu_opt(0x06);
+        for row in 0..32 {
+            ppu.vram.memory[BG1_MAP + row * 32 + 2] = 0x0002;
+        }
+        set_bg3_entry(&mut ppu, 0, 0, 0x2000 | 8);
+
+        let r = render(&ppu);
+        assert_eq!(fb_pixel(&r, 11, 0), red());
+        assert_eq!(fb_pixel(&r, 12, 0), blue());
+    }
+
+    // The value replaces bits 3-9 of 2 * HOFS: HOFS 5 keeps only its bits 0-1 (1 pixel).
+    // Column 1 starts at x 3: scroll 24 + 1 shows BG x 28 (red) there, BG x 32 (blue) at x 7.
+    #[test]
+    fn test_mode6_opt_keeps_low_hofs_bits() {
+        let mut ppu = make_ppu_opt(0x06);
+        ppu.write(0x210D, 5);
+        ppu.write(0x210D, 0);
+        set_bg3_entry(&mut ppu, 0, 0, 0x2000 | 48);
+
+        let r = render(&ppu);
+        assert_eq!(fb_pixel(&r, 2, 0), red()); // column 0: BG x 7
+        assert_eq!(fb_pixel(&r, 3, 0), red());
+        assert_eq!(fb_pixel(&r, 6, 0), red());
+        assert_eq!(fb_pixel(&r, 7, 0), blue());
     }
 
     // Row 1 holds the vertical values, they replace BG1VOFS.
