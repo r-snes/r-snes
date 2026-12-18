@@ -68,6 +68,7 @@ fn gui_context_default_values() -> EnumSet<GuiContext> {
         GuiContext::ErrorPopup |
         GuiContext::SaveState |
         GuiContext::ConfigInfo |
+        GuiContext::Settings |
     )
 }
 
@@ -81,6 +82,7 @@ pub enum GuiContext {
     RomInfo,
     SaveState,
     ConfigInfo,
+    Settings,
 }
 
 #[derive(Debug)]
@@ -264,6 +266,12 @@ mod test {
             write_config(None::<PathBuf>, &RSnesConfig::default()),
             Err(ConfigSaveError::NoConfigPath)
         ));
+    }
+
+    #[test]
+    fn test_the_settings_pause_the_game_by_default() {
+        let pause_when = RSnesConfig::default().general.pause_when;
+        assert!(pause_when.contains(GuiContext::Settings));
     }
 
     #[test]
