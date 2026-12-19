@@ -7,7 +7,7 @@ use egui_sdl2::egui;
 use plugins::plugin::Plugin;
 
 use super::SlotAction;
-use crate::config::{write_config, LoadedConfig};
+use crate::config::{LoadedConfig, write_config};
 use crate::gui::settings::SettingsPage;
 
 /// What a slot of the picker holds.
