@@ -12,11 +12,15 @@
 //! and described in the "Headless mode" page of the book.
 
 use crate::gui::SnesButton;
-use crate::rsnes::RSnesEmu;
+use crate::rsnes::{RSnesCore, RSnesEmu};
 use crate::save_state::SaveState;
+use bus::constants::WRAM_SIZE;
 use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH};
+use std::error::Error;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
+use std::ops::Range;
+use std::path::Path;
 use std::str::FromStr;
 
 /// First WRAM bank: bank `7E` is WRAM offset 0.
@@ -51,8 +55,9 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("load FILE", "Loads the save state in FILE"),
     (
         "watch ADDR LEN",
-        "Runs one frame, printing each change to LEN WRAM bytes from ADDR and who made it",
+        "Makes `run` print each change to LEN WRAM bytes from ADDR and who made it",
     ),
+    ("unwatch", "Stops watching"),
     #[cfg(feature = "plugins")]
     ("action", "Runs the plugin's default action"),
     ("frame", "Prints the number of frames run"),
@@ -71,6 +76,36 @@ pub struct Options {
     pub prompt: bool,
 }
 
+/// Runs the commands of `script` (`-` for stdin) on `emu`, printing their
+/// output to stdout.
+///
+/// Commands typed in a terminal get a prompt. Commands piped into stdin by
+/// a program get a `.` line after their output, to know when they are done.
+pub fn run(mut emu: RSnesEmu, script: &Path) -> Result<(), Box<dyn Error>> {
+    let from_stdin = script.as_os_str() == "-";
+    let options = Options {
+        end_markers: from_stdin && !io::stdout().is_terminal(),
+        prompt: from_stdin && io::stdin().is_terminal(),
+    };
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let result = if from_stdin {
+        if options.prompt {
+            writeln!(out, "Type `help` for the list of commands, `quit` to stop.")?;
+        }
+        run_script(&mut emu, io::stdin().lock(), &mut out, options)
+    } else {
+        let file =
+            fs::File::open(script).map_err(|e| format!("cannot open {}: {e}", script.display()))?;
+        run_script(&mut emu, io::BufReader::new(file), &mut out, options)
+    };
+
+    #[cfg(feature = "plugins")]
+    if let Some(plugin) = emu.plugin_mut() {
+        plugin.run_exit()?;
+    }
+    Ok(result?)
+}
+
 /// Runs the commands read from `input`, writing their output to `out`.
 ///
 /// A failing command prints an `error:` line and the script goes on, so an
@@ -85,6 +120,7 @@ pub fn run_script(
         emu,
         frames: 0,
         pins: Vec::new(),
+        watch: None,
     };
 
     let mut lines = input.lines();
@@ -118,7 +154,7 @@ pub fn run_script(
         // Ends the last prompt's line, e.g. after Ctrl+D.
         writeln!(out)?;
     }
-    Ok(())
+    out.flush()
 }
 
 /// State kept between the commands of a script.
@@ -128,81 +164,87 @@ struct Runner<'a> {
     frames: u64,
     /// Bytes written into WRAM at the start of every frame: offset, bytes.
     pins: Vec<(usize, Vec<u8>)>,
+    /// WRAM offsets whose changes `run` prints.
+    watch: Option<Range<usize>>,
 }
 
 impl Runner<'_> {
     /// Runs one command, already split into words.
-    fn command(&mut self, words: &[&str], out: &mut impl Write) -> Result<(), String> {
+    fn command(&mut self, words: &[&str], out: &mut impl Write) -> Result<(), Box<dyn Error>> {
         let args = &words[1..];
         match words[0] {
-            "run" => self.run(parse_count(arg(args, 0)?)?),
-            "press" => self.set_buttons(args, true),
-            "release" => self.set_buttons(args, false),
+            "run" => self.run(parse_count(arg(args, 0)?)?, out)?,
+            "press" => self.set_buttons(args, true)?,
+            "release" => self.set_buttons(args, false)?,
             "peek" => {
-                let (offset, len) = (parse_addr(arg(args, 0)?)?, parse_count(arg(args, 1)?)?);
-                let bytes = self.wram(offset, len)?;
-                let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02X}")).collect();
-                writeln!(out, "{}", hex.join(" ")).map_err(|e| e.to_string())
+                let range = wram_range(arg(args, 0)?, arg(args, 1)?)?;
+                let core = self.emu.core();
+                let hex: Vec<String> =
+                    core.bus.wram.data[range].iter().map(|b| format!("{b:02X}")).collect();
+                writeln!(out, "{}", hex.join(" "))?;
             }
             "poke" => {
                 let offset = parse_addr(arg(args, 0)?)?;
-                let bytes = parse_bytes(&args[1..])?;
-                self.write_wram(offset, &bytes)
+                self.write_wram(offset, &parse_bytes(&args[1..])?)?;
             }
             "pin" => {
                 let offset = parse_addr(arg(args, 0)?)?;
                 let bytes = parse_bytes(&args[1..])?;
                 self.write_wram(offset, &bytes)?;
                 self.pins.push((offset, bytes));
-                Ok(())
             }
-            "unpin" => {
-                self.pins.clear();
-                Ok(())
-            }
+            "unpin" => self.pins.clear(),
             "dump" => {
-                let (offset, len) = (parse_addr(arg(args, 0)?)?, parse_count(arg(args, 1)?)?);
-                let bytes = self.wram(offset, len)?;
-                fs::write(arg(args, 2)?, bytes).map_err(|e| e.to_string())
+                let range = wram_range(arg(args, 0)?, arg(args, 1)?)?;
+                fs::write(arg(args, 2)?, &self.emu.core().bus.wram.data[range])?;
             }
-            "shot" => self.screenshot(arg(args, 0)?),
-            "save" => {
-                let bytes = self.emu.save_state().map_err(|e| e.to_string())?;
-                fs::write(arg(args, 0)?, bytes).map_err(|e| e.to_string())
-            }
+            "shot" => self.screenshot(arg(args, 0)?)?,
+            "save" => fs::write(arg(args, 0)?, self.emu.save_state()?)?,
             "load" => {
-                let bytes = fs::read(arg(args, 0)?).map_err(|e| e.to_string())?;
-                let state = SaveState::decode(&bytes).map_err(|e| e.to_string())?;
-                self.emu.load_state(state).map_err(|e| e.to_string())
+                let state = SaveState::decode(&fs::read(arg(args, 0)?)?)?;
+                self.emu.load_state(state)?;
             }
-            "watch" => {
-                let (offset, len) = (parse_addr(arg(args, 0)?)?, parse_count(arg(args, 1)?)?);
-                self.watch(offset, len, out)
-            }
+            "watch" => self.watch = Some(wram_range(arg(args, 0)?, arg(args, 1)?)?),
+            "unwatch" => self.watch = None,
             #[cfg(feature = "plugins")]
-            "action" => match self.emu.plugin_mut() {
-                Some(plugin) => plugin.run_default().map_err(|e| e.to_string()),
-                None => Err("no plugin loaded".to_owned()),
-            },
-            "frame" => writeln!(out, "{}", self.frames).map_err(|e| e.to_string()),
-            "help" => print_help(out).map_err(|e| e.to_string()),
-            other => Err(format!("unknown command `{other}`")),
+            "action" => self.emu.plugin_mut().ok_or("no plugin loaded")?.run_default()?,
+            "frame" => writeln!(out, "{}", self.frames)?,
+            "help" => print_help(out)?,
+            other => return Err(format!("unknown command `{other}`").into()),
         }
+        Ok(())
     }
 
-    /// Runs `count` frames. Pins are written at the start of each of them.
-    fn run(&mut self, count: u64) -> Result<(), String> {
+    /// Runs `count` frames. Pins are written at the start of each of them,
+    /// and each change to the watched bytes is printed as soon as it happens.
+    fn run(&mut self, count: u64, out: &mut impl Write) -> Result<(), Box<dyn Error>> {
+        // Address of the instruction being run: the one making a change.
+        let mut instr = 0;
         for _ in 0..count {
             for (offset, bytes) in &self.pins {
                 self.emu.core_mut().bus.wram.data[*offset..*offset + bytes.len()]
                     .copy_from_slice(bytes);
             }
+            // Read after the pins, so their writes are not reported.
+            let mut watched = self.watch.clone().map(|range| {
+                let before = self.emu.core().bus.wram.data[range.clone()].to_vec();
+                (range, before)
+            });
 
             let frame = self.emu.core().ppu.frame;
             while self.emu.core().ppu.frame == frame {
+                if watched.is_some() {
+                    let core = self.emu.core();
+                    if core.cpu_master_cycles_to_wait == 0 && core.cpu.is_instr_start() {
+                        instr = usize::from(*core.cpu.addr_bus());
+                    }
+                }
                 cfg_select! {
-                    feature = "plugins" => self.emu.update().map_err(|e| e.to_string())?,
+                    feature = "plugins" => self.emu.update()?,
                     _ => self.emu.update(),
+                }
+                if let Some((range, before)) = &mut watched {
+                    print_changes(&self.emu.core(), range, before, instr, out)?;
                 }
             }
             self.frames += 1;
@@ -210,83 +252,33 @@ impl Runner<'_> {
         Ok(())
     }
 
-    /// Runs one frame, printing each change to the watched WRAM bytes as
-    /// soon as it happens.
-    fn watch(&mut self, offset: usize, len: usize, out: &mut impl Write) -> Result<(), String> {
-        let mut before = self.wram(offset, len)?;
-        // Address of the instruction being run: the one making the change.
-        let mut instr = 0;
-
-        let frame = self.emu.core().ppu.frame;
-        while self.emu.core().ppu.frame == frame {
-            {
-                let core = self.emu.core();
-                if core.cpu_master_cycles_to_wait == 0 && core.cpu.is_instr_start() {
-                    instr = usize::from(*core.cpu.addr_bus());
-                }
-            }
-            cfg_select! {
-                feature = "plugins" => self.emu.update().map_err(|e| e.to_string())?,
-                _ => self.emu.update(),
-            }
-
-            let core = self.emu.core();
-            let now = &core.bus.wram.data[offset..offset + len];
-            for (i, (old, new)) in before.iter().zip(now).enumerate() {
-                if old != new {
-                    writeln!(
-                        out,
-                        "line {} dot {} pc {instr:06X} +{i:X} {old:02X} -> {new:02X}",
-                        core.ppu.scanline,
-                        core.ppu.dot(),
-                    )
-                    .map_err(|e| e.to_string())?;
-                }
-            }
-            before.copy_from_slice(now);
-        }
-        self.frames += 1;
-        Ok(())
-    }
-
     fn set_buttons(&mut self, names: &[&str], pressed: bool) -> Result<(), String> {
         for name in names {
             if *name == "all" {
                 self.emu.core_mut().joypads[0] = Default::default();
-                continue;
+            } else {
+                crate::set_button(self.emu, parse_button(name)?, pressed);
             }
-            let button = parse_button(name)?;
-            self.emu.core_mut().joypads[0].set(button, pressed);
         }
         Ok(())
     }
 
-    fn wram(&self, offset: usize, len: usize) -> Result<Vec<u8>, String> {
-        let core = self.emu.core();
-        core.bus
-            .wram
-            .data
-            .get(offset..offset + len)
-            .map(<[u8]>::to_vec)
-            .ok_or_else(|| "range goes past the end of WRAM".to_owned())
-    }
-
-    fn write_wram(&mut self, offset: usize, bytes: &[u8]) -> Result<(), String> {
-        let mut core = self.emu.core_mut();
-        core.bus
+    fn write_wram(&mut self, offset: usize, bytes: &[u8]) -> Result<(), &'static str> {
+        self.emu
+            .core_mut()
+            .bus
             .wram
             .data
             .get_mut(offset..offset + bytes.len())
-            .ok_or_else(|| "range goes past the end of WRAM".to_owned())?
+            .ok_or("range goes past the end of WRAM")?
             .copy_from_slice(bytes);
         Ok(())
     }
 
     /// Writes the last complete frame as a PNG image, at the framebuffer
     /// size (512x448: every screen pixel is 2x2 pixels in most games).
-    fn screenshot(&self, path: &str) -> Result<(), String> {
-        let core = self.emu.core();
-        let file = fs::File::create(path).map_err(|e| e.to_string())?;
+    fn screenshot(&self, path: &str) -> Result<(), Box<dyn Error>> {
+        let file = fs::File::create(path)?;
         let mut encoder = png::Encoder::new(
             io::BufWriter::new(file),
             FRAMEBUFFER_WIDTH as u32,
@@ -294,11 +286,39 @@ impl Runner<'_> {
         );
         encoder.set_color(png::ColorType::Rgb);
         encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer
-            .write_image_data(&core.ppu_renderer.presented()[..])
-            .map_err(|e| e.to_string())
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&self.emu.core().ppu_renderer.presented()[..])?;
+        Ok(())
     }
+}
+
+/// Prints each byte of `range` that changed since `before`, with the PPU
+/// position and the instruction at `instr`, then updates `before`.
+fn print_changes(
+    core: &RSnesCore,
+    range: &Range<usize>,
+    before: &mut [u8],
+    instr: usize,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let now = &core.bus.wram.data[range.clone()];
+    // Most cycles change nothing: one compare skips them.
+    if now == before {
+        return Ok(());
+    }
+    for (offset, (old, new)) in range.clone().zip(before.iter().zip(now)) {
+        if old != new {
+            writeln!(
+                out,
+                "line {} dot {} pc {instr:06X} {:06X} {old:02X} -> {new:02X}",
+                core.ppu.scanline,
+                core.ppu.dot(),
+                (WRAM_FIRST_BANK << 16) + offset,
+            )?;
+        }
+    }
+    before.copy_from_slice(now);
+    Ok(())
 }
 
 /// Prints [`COMMANDS`], aligned in two columns.
@@ -310,8 +330,13 @@ fn print_help(out: &mut impl Write) -> io::Result<()> {
     writeln!(
         out,
         "Numbers are decimal, addresses and bytes hexadecimal. WRAM addresses are \
-         in banks 7E-7F (e.g. 7E0B70).\nButtons: a b x y l r up down left right start select."
-    )
+         in banks 7E-7F (e.g. 7E0B70)."
+    )?;
+    write!(out, "Buttons:")?;
+    for (name, _) in SnesButton::NAMES {
+        write!(out, " {name}")?;
+    }
+    writeln!(out)
 }
 
 fn arg<'a>(args: &[&'a str], index: usize) -> Result<&'a str, String> {
@@ -329,10 +354,20 @@ fn parse_addr(text: &str) -> Result<usize, String> {
     let addr =
         usize::from_str_radix(text, 16).map_err(|_| format!("`{text}` is not an address"))?;
     let offset = addr.wrapping_sub(WRAM_FIRST_BANK << 16);
-    if offset >= 0x20000 {
+    if offset >= WRAM_SIZE {
         return Err(format!("`{text}` is not in WRAM (7E0000-7FFFFF)"));
     }
     Ok(offset)
+}
+
+/// Parses `LEN` bytes from WRAM address `addr` into WRAM offsets.
+fn wram_range(addr: &str, len: &str) -> Result<Range<usize>, String> {
+    let offset = parse_addr(addr)?;
+    let end = offset + parse_count::<usize>(len)?;
+    if end > WRAM_SIZE {
+        return Err("range goes past the end of WRAM".to_owned());
+    }
+    Ok(offset..end)
 }
 
 fn parse_bytes(words: &[&str]) -> Result<Vec<u8>, String> {
@@ -343,27 +378,18 @@ fn parse_bytes(words: &[&str]) -> Result<Vec<u8>, String> {
 }
 
 fn parse_button(name: &str) -> Result<SnesButton, String> {
-    Ok(match name.to_ascii_lowercase().as_str() {
-        "a" => SnesButton::A,
-        "b" => SnesButton::B,
-        "x" => SnesButton::X,
-        "y" => SnesButton::Y,
-        "l" => SnesButton::L,
-        "r" => SnesButton::R,
-        "up" => SnesButton::Up,
-        "down" => SnesButton::Down,
-        "left" => SnesButton::Left,
-        "right" => SnesButton::Right,
-        "start" => SnesButton::Start,
-        "select" => SnesButton::Select,
-        _ => return Err(format!("unknown button `{name}`")),
-    })
+    SnesButton::NAMES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        .map(|&(_, button)| button)
+        .ok_or_else(|| format!("unknown button `{name}`"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_utils::make_rsnes;
+    use crate::save_state::test_utils::test_rom;
+    use crate::test_utils::{make_rsnes, make_rsnes_from};
 
     /// Options of a program driving the runner.
     const MARKERS: Options = Options {
@@ -378,14 +404,11 @@ mod tests {
 
     /// Same as [`run`], with the given options.
     fn run_with(script: &str, options: Options) -> String {
-        cfg_select! {
-            feature = "plugins" => {
-                let mut emu = RSnesEmu::new_with_plugin(make_rsnes(), None).unwrap();
-            }
-            _ => {
-                let mut emu = RSnesEmu::new(make_rsnes());
-            }
-        }
+        run_on(RSnesEmu::new(make_rsnes()), script, options)
+    }
+
+    /// Runs `script` on `emu`, returns the output.
+    fn run_on(mut emu: RSnesEmu, script: &str, options: Options) -> String {
         let mut out = Vec::new();
         run_script(&mut emu, script.as_bytes(), &mut out, options).unwrap();
         String::from_utf8(out).unwrap()
@@ -430,14 +453,7 @@ mod tests {
 
     #[test]
     fn press_and_release_drive_pad_one() {
-        cfg_select! {
-            feature = "plugins" => {
-                let mut emu = RSnesEmu::new_with_plugin(make_rsnes(), None).unwrap();
-            }
-            _ => {
-                let mut emu = RSnesEmu::new(make_rsnes());
-            }
-        }
+        let mut emu = RSnesEmu::new(make_rsnes());
         let mut out = Vec::new();
         run_script(&mut emu, "press b start\n".as_bytes(), &mut out, MARKERS).unwrap();
         let both = SnesButton::B.mask() | SnesButton::Start.mask();
@@ -453,7 +469,42 @@ mod tests {
     #[test]
     fn watch_prints_nothing_when_nothing_changes() {
         // The empty ROM never writes to bank 7F.
-        assert_eq!(run("watch 7F0000 16\n"), ".\n");
+        assert_eq!(run("watch 7F0000 16\nrun 2\n"), ".\n.\n");
+    }
+
+    #[test]
+    fn watch_prints_who_changed_a_byte_until_unwatch() {
+        // The test ROM's NMI handler, at 00:8100, increments 7E0010 once
+        // a frame. Pins and pokes are not reported.
+        let emu = RSnesEmu::new(make_rsnes_from(&test_rom()));
+        let out = run_on(
+            emu,
+            "run 2\nwatch 7E0010 1\npin 7E0010 40\nrun 1\nunpin\nunwatch\nrun 1\n",
+            MARKERS,
+        );
+        assert_eq!(
+            out.lines()
+                .filter(|l| l.contains("pc 008100 7E0010 40 -> 41"))
+                .count(),
+            1,
+            "{out}"
+        );
+        assert_eq!(
+            out.lines().filter(|l| l.starts_with("line")).count(),
+            1,
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn run_reads_a_script_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("script.txt");
+        fs::write(&script, "run 1\n").unwrap();
+        assert!(super::run(RSnesEmu::new(make_rsnes()), &script).is_ok());
+
+        let missing = super::run(RSnesEmu::new(make_rsnes()), &dir.path().join("missing"));
+        assert!(missing.unwrap_err().to_string().starts_with("cannot open"));
     }
 
     #[test]

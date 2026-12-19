@@ -38,7 +38,7 @@ Type `help` for the list of commands, `quit` to stop.
 > quit
 ```
 
-Nothing runs between commands: the console only moves forward on `run` and `watch`. Since there is no window, use `shot` to see the screen.
+Nothing runs between commands: the console only moves forward on `run`. Since there is no window, use `shot` to see the screen.
 
 ## Commands
 
@@ -56,7 +56,8 @@ Numbers are decimal; addresses and bytes are hexadecimal. Addresses are WRAM add
 | `dump ADDR LEN FILE` | Writes `LEN` WRAM bytes from `ADDR` to `FILE` |
 | `shot FILE` | Saves the last complete frame to `FILE`, as a 512x448 PNG image |
 | `save FILE` / `load FILE` | Saves or loads a save state |
-| `watch ADDR LEN` | Runs one frame, printing every change to `LEN` WRAM bytes from `ADDR` |
+| `watch ADDR LEN` | Makes `run` print every change to `LEN` WRAM bytes from `ADDR` |
+| `unwatch` | Stops watching |
 | `action` | Runs the plugin's default action |
 | `frame` | Prints the number of frames run |
 | `help` | Prints the list of commands |
@@ -66,14 +67,15 @@ Buttons are `a b x y l r up down left right start select`. Empty lines and lines
 
 ### Finding who writes an address
 
-`watch` prints one line per change, with the scanline and dot where it happened, the address of the instruction that made it, the offset from `ADDR`, and the old and new values:
+After `watch`, each `run` prints one line per change to the watched bytes, with the scanline and dot where it happened, the address of the instruction that made it, the address of the byte, and the old and new values:
 
 ```text
 > watch 7E0B70 2
-line 63 dot 165 pc 009765 +0 B5 -> BD
+> run 1
+line 63 dot 165 pc 009765 7E0B70 B5 -> BD
 ```
 
-Here, the instruction at `00:9765` changed the byte at `7E0B70` from `B5` to `BD` while the PPU was drawing line 63.
+Here, the instruction at `00:9765` changed the byte at `7E0B70` from `B5` to `BD` while the PPU was drawing line 63. A write made by DMA shows the address of the last instruction the CPU ran. Writes made by `poke`, `pin` and `load` are not reported. `watch` again replaces the watched bytes, and `unwatch` stops watching.
 
 ## Scripts
 
@@ -93,7 +95,7 @@ shot menu.png
 
 ## Driving it from another program
 
-A program can start R-SNES with `--headless -`, write commands to its standard input and read the results from its standard output. When the output isn't a terminal, R-SNES prints a line holding a single `.` after each command's output, so the program knows the command is done:
+A program can start R-SNES with `--headless -`, write commands to its standard input and read the results from its standard output. When its output isn't a terminal, R-SNES prints a line holding a single `.` after each command's output, so the program knows the command is done:
 
 ```text
 peek 7E0054 2   →   00 01
