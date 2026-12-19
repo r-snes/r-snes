@@ -171,7 +171,7 @@ fn gui_emu_loop(
             gui.rom_info_open() && pause_when.contains(config::GuiContext::RomInfo),
             gui.pending_error_popup() && pause_when.contains(config::GuiContext::ErrorPopup),
             gui.save_state_picker_open() && pause_when.contains(config::GuiContext::SaveState),
-            gui.config_info_open() && pause_when.contains(config::GuiContext::ConfigInfo),
+            gui.settings_open() && pause_when.contains(config::GuiContext::Settings),
         ]
         .contains(&true);
 

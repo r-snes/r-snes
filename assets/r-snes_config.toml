@@ -9,8 +9,8 @@
 # and the "Configuring" section of our wiki to learn more about config options
 
 [general]
-# Available values: "navbar", "perm_request", "error_popup", "rom_info", "save_state", "config_info" (all enabled by default)
-pause_when = ["navbar", "perm_request", "error_popup", "rom_info", "save_state", "config_info"]
+# Available values: "navbar", "perm_request", "error_popup", "rom_info", "save_state", "settings" (all enabled by default)
+pause_when = ["navbar", "perm_request", "error_popup", "rom_info", "save_state", "settings"]
 
 # Keybinds: each action lists the inputs that trigger it, any of them works.
 # An action left out keeps its default inputs, and [] unbinds it.
@@ -75,6 +75,6 @@ load_latest_state = ["F3"]
 undo_load_state = ["Ctrl+F3"]
 save_state_window = ["F4"]
 reload_config = ["Ctrl+T"]
-config_info = ["Ctrl+E"]
+settings = ["Ctrl+,"]
 load_plugin = ["Ctrl+P"]
 run_plugin = ["R"]

@@ -92,8 +92,14 @@ impl InputBinding {
         Self::PadAxis { axis, positive }
     }
 
-    /// The text shown next to menu entries: the configuration syntax, with
-    /// Escape shortened to "Esc" and GUI named after the key of the OS.
+    /// Whether this is a controller input.
+    pub fn is_pad(self) -> bool {
+        matches!(self, Self::PadButton(_) | Self::PadAxis { .. })
+    }
+
+    /// The text shown on screen. Keys are written like in the configuration,
+    /// with Escape shortened to "Esc" and GUI named after the key of the OS.
+    /// Controller inputs are named after an Xbox controller.
     pub fn label(self) -> String {
         match self {
             Self::Key { key, mods } => {
@@ -106,8 +112,68 @@ impl InputBinding {
                 };
                 mods + &key
             }
-            other => other.to_string(),
+            Self::Mouse(button) => format!("Mouse {}", mouse_label(button)),
+            Self::PadButton(button) => format!("Pad {}", pad_button_label(button)),
+            Self::PadAxis { axis, positive } => format!("Pad {}", pad_axis_label(axis, positive)),
         }
+    }
+}
+
+/// The name of a mouse button on screen.
+fn mouse_label(button: SdlMouseButton) -> &'static str {
+    match button {
+        SdlMouseButton::Left => "Left",
+        SdlMouseButton::Middle => "Middle",
+        SdlMouseButton::Right => "Right",
+        SdlMouseButton::X1 => "Back",
+        SdlMouseButton::X2 => "Forward",
+        SdlMouseButton::Unknown => "?",
+    }
+}
+
+/// The name of a controller button on screen.
+fn pad_button_label(button: SdlButton) -> &'static str {
+    match button {
+        SdlButton::A => "A",
+        SdlButton::B => "B",
+        SdlButton::X => "X",
+        SdlButton::Y => "Y",
+        SdlButton::Back => "Back",
+        SdlButton::Guide => "Guide",
+        SdlButton::Start => "Start",
+        SdlButton::LeftStick => "L3",
+        SdlButton::RightStick => "R3",
+        SdlButton::LeftShoulder => "LB",
+        SdlButton::RightShoulder => "RB",
+        SdlButton::DPadUp => "D-pad Up",
+        SdlButton::DPadDown => "D-pad Down",
+        SdlButton::DPadLeft => "D-pad Left",
+        SdlButton::DPadRight => "D-pad Right",
+        SdlButton::Misc1 => "Misc",
+        SdlButton::Paddle1 => "Paddle 1",
+        SdlButton::Paddle2 => "Paddle 2",
+        SdlButton::Paddle3 => "Paddle 3",
+        SdlButton::Paddle4 => "Paddle 4",
+        SdlButton::Touchpad => "Touchpad",
+    }
+}
+
+/// The name of a stick or trigger pushed one way on screen.
+fn pad_axis_label(axis: SdlAxis, positive: bool) -> &'static str {
+    match (axis, positive) {
+        (SdlAxis::LeftX, false) => "L-stick Left",
+        (SdlAxis::LeftX, true) => "L-stick Right",
+        (SdlAxis::LeftY, false) => "L-stick Up",
+        (SdlAxis::LeftY, true) => "L-stick Down",
+        (SdlAxis::RightX, false) => "R-stick Left",
+        (SdlAxis::RightX, true) => "R-stick Right",
+        (SdlAxis::RightY, false) => "R-stick Up",
+        (SdlAxis::RightY, true) => "R-stick Down",
+        (SdlAxis::TriggerLeft, true) => "LT",
+        (SdlAxis::TriggerRight, true) => "RT",
+        // Triggers only go from 0 to 32767, but the file can still say it.
+        (SdlAxis::TriggerLeft, false) => "LT (negative)",
+        (SdlAxis::TriggerRight, false) => "RT (negative)",
     }
 }
 
@@ -288,8 +354,7 @@ impl<'de> Deserialize<'de> for InputBinding {
 }
 
 /// The `[input]` section: the inputs of the SNES controllers.
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(PartialEq, Eq, Debug))]
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct InputConfig {
     /// The controller in the first port.
@@ -306,6 +371,13 @@ impl InputConfig {
         match player {
             Player::One => &self.player1,
             Player::Two => &self.player2,
+        }
+    }
+
+    pub fn player_mut(&mut self, player: Player) -> &mut PlayerInput {
+        match player {
+            Player::One => &mut self.player1,
+            Player::Two => &mut self.player2,
         }
     }
 }
@@ -330,6 +402,11 @@ impl Player {
     /// Its controller port: 0 for player 1, 1 for player 2.
     pub fn port(self) -> usize {
         self as usize
+    }
+
+    /// Its name on screen: "Player 1" or "Player 2".
+    pub fn label(self) -> String {
+        format!("Player {}", self.port() + 1)
     }
 }
 
@@ -358,7 +435,7 @@ fn read_player<'de, D: Deserializer<'de>>(
 
 /// The inputs of each button of a SNES controller. Any of a button's inputs
 /// presses it.
-#[cfg_attr(test, derive(PartialEq, Eq, Debug))]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct PlayerInput {
     pub up: Vec<InputBinding>,
     pub down: Vec<InputBinding>,
@@ -488,8 +565,7 @@ impl Default for PlayerInput {
 
 /// The `[hotkeys]` section: the inputs of the menu commands. They take
 /// priority over the SNES controller.
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(PartialEq, Eq, Debug))]
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct HotkeysConfig {
     pub open_rom: Vec<InputBinding>,
@@ -503,7 +579,7 @@ pub struct HotkeysConfig {
     pub undo_load_state: Vec<InputBinding>,
     pub save_state_window: Vec<InputBinding>,
     pub reload_config: Vec<InputBinding>,
-    pub config_info: Vec<InputBinding>,
+    pub settings: Vec<InputBinding>,
     pub load_plugin: Vec<InputBinding>,
     pub run_plugin: Vec<InputBinding>,
 }
@@ -523,11 +599,32 @@ impl HotkeysConfig {
             Command::UndoLoadState => &self.undo_load_state,
             Command::ChooseSaveState => &self.save_state_window,
             Command::ReloadConfig => &self.reload_config,
-            Command::ToggleConfigErrors => &self.config_info,
+            Command::ToggleSettings => &self.settings,
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => &self.load_plugin,
             #[cfg(feature = "plugins")]
             Command::RunPluginDefault => &self.run_plugin,
+        }
+    }
+
+    pub fn inputs_mut(&mut self, cmd: Command) -> &mut Vec<InputBinding> {
+        match cmd {
+            Command::OpenRom => &mut self.open_rom,
+            Command::CloseRom => &mut self.close_rom,
+            Command::Quit => &mut self.quit,
+            Command::Reset => &mut self.reset,
+            Command::TogglePause => &mut self.pause,
+            Command::ToggleRomInfo => &mut self.rom_info,
+            Command::QuickSaveState => &mut self.save_state,
+            Command::LoadLatestState => &mut self.load_latest_state,
+            Command::UndoLoadState => &mut self.undo_load_state,
+            Command::ChooseSaveState => &mut self.save_state_window,
+            Command::ReloadConfig => &mut self.reload_config,
+            Command::ToggleSettings => &mut self.settings,
+            #[cfg(feature = "plugins")]
+            Command::LoadPlugin => &mut self.load_plugin,
+            #[cfg(feature = "plugins")]
+            Command::RunPluginDefault => &mut self.run_plugin,
         }
     }
 
@@ -561,7 +658,7 @@ impl Default for HotkeysConfig {
             undo_load_state: vec![I::key_with(SdlKeycode::F3, Modifier::Ctrl)],
             save_state_window: vec![I::key(SdlKeycode::F4)],
             reload_config: vec![I::key_with(SdlKeycode::T, Modifier::Ctrl)],
-            config_info: vec![I::key_with(SdlKeycode::E, Modifier::Ctrl)],
+            settings: vec![I::key_with(SdlKeycode::Comma, Modifier::Ctrl)],
             load_plugin: vec![I::key_with(SdlKeycode::P, Modifier::Ctrl)],
             run_plugin: vec![I::key(SdlKeycode::R)],
         }
@@ -872,7 +969,15 @@ turbo = []
         assert_eq!(parse("Escape").label(), "Esc");
         assert_eq!(parse("Ctrl+Escape").label(), "Ctrl+Esc");
         assert_eq!(parse("Ctrl+L").label(), "Ctrl+L");
-        assert_eq!(parse("Pad:start").label(), "Pad:start");
+    }
+
+    #[test]
+    fn test_controller_inputs_are_labelled_like_an_xbox_controller() {
+        assert_eq!(parse("Pad:a").label(), "Pad A");
+        assert_eq!(parse("Pad:leftshoulder").label(), "Pad LB");
+        assert_eq!(parse("Pad:leftx-").label(), "Pad L-stick Left");
+        assert_eq!(parse("Pad:righttrigger+").label(), "Pad RT");
+        assert_eq!(parse("Mouse:X1").label(), "Mouse Back");
     }
 
     #[test]
@@ -885,7 +990,7 @@ turbo = []
         hotkeys.pause = vec![parse("Pad:start"), parse("P")];
         assert_eq!(
             hotkeys.label(Command::TogglePause).as_deref(),
-            Some("Pad:start")
+            Some("Pad Start")
         );
         hotkeys.pause = vec![];
         assert_eq!(hotkeys.label(Command::TogglePause), None);

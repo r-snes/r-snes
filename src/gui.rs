@@ -1,5 +1,6 @@
 pub mod command;
 pub mod input;
+pub mod settings;
 pub mod show_os_string;
 pub mod state;
 #[cfg(test)]
@@ -17,7 +18,7 @@ use egui_sdl2::{egui, sdl2};
 use sdl2::audio::{AudioQueue as SdlAudioQueue, AudioSpecDesired as SdlAudioSpecDesired};
 use sdl2::controller::GameController as SdlGameController;
 use sdl2::event::{Event as SdlEvent, WindowEvent as SdlWindowEvent};
-use sdl2::keyboard::Keycode as SdlKeycode;
+use sdl2::keyboard::{Keycode as SdlKeycode, Scancode as SdlScancode};
 use sdl2::pixels::Color as SdlColor;
 use sdl2::rect::Rect as SdlRect;
 use sdl2::render::{Canvas as SdlCanvas, Texture as SdlTexture};
@@ -28,11 +29,10 @@ use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREE
 use crate::config::input::Player;
 #[cfg(not(tarpaulin_include))]
 use crate::config::{self, LoadedConfig, RSnesConfig};
-#[cfg(not(tarpaulin_include))]
-use crate::gui::widgets::config::ConfigUiAction;
 use crate::rsnes::RomInfo;
 use crate::save_state::slots::{GameSaveStates, SLOT_COUNT, Slot};
 use command::Command;
+use settings::{Capture, SettingsAction, SettingsPage};
 use state::{GuiState, PickerContent, PickerEntry, SaveStatePicker};
 
 #[cfg(feature = "plugins")]
@@ -41,7 +41,7 @@ use plugins::plugin::Plugin;
 use state::PendingPlugin;
 
 pub struct Gui {
-    _sdl_ctx: sdl2::Sdl,
+    sdl_ctx: sdl2::Sdl,
     /// The window's canvas. The game and egui are both drawn on it.
     canvas: SdlCanvas<SdlWindow>,
     egui_canvas: EguiCanvas,
@@ -296,7 +296,7 @@ impl Gui {
         log::info!("Controller: {joysticks} joystick(s) found");
 
         let mut gui = Gui {
-            _sdl_ctx: sdl_ctx,
+            sdl_ctx,
             canvas,
             egui_canvas,
             event_pump,
@@ -349,6 +349,16 @@ impl Gui {
         let mut fonts = egui::FontDefinitions::default();
         egui_phosphor_icons::add_fonts(&mut fonts);
         ctx.set_fonts(fonts);
+    }
+
+    fn run_settings_action(&mut self, action: SettingsAction) {
+        match action {
+            SettingsAction::Close => self.state.settings = None,
+            SettingsAction::Save => self.state.save_settings(),
+            SettingsAction::ReloadConfig => self.state.reload_config(),
+            SettingsAction::OpenConfigFile => self.open_config_file(),
+            SettingsAction::CreateConfigFile => self.create_config_file(),
+        }
     }
 
     pub fn config(&self) -> &RSnesConfig {
@@ -409,9 +419,9 @@ impl Gui {
         self.state.save_state_picker.is_some()
     }
 
-    /// Returns whether the config info window is open
-    pub fn config_info_open(&self) -> bool {
-        self.state.config_ui.is_some()
+    /// Whether the settings page is open
+    pub fn settings_open(&self) -> bool {
+        self.state.settings.is_some()
     }
 
     /// Whether the ROM info window is open
@@ -488,11 +498,10 @@ impl Gui {
             Command::ChooseSaveState => out.push(RSnesEvent::ChooseSaveState),
             Command::UndoLoadState => out.push(RSnesEvent::UndoLoadState),
             Command::ReloadConfig => self.state.reload_config(),
-            Command::ToggleConfigErrors => {
-                self.state.config_ui = match self.state.config_ui {
-                    None => Some(Default::default()),
-                    Some(_) => None,
-                };
+            Command::ToggleSettings if self.state.settings.is_some() => self.state.settings = None,
+            Command::ToggleSettings => {
+                self.state.settings =
+                    Some(SettingsPage::new(self.state.config_load.config.clone()));
             }
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => self.load_plugin_dialog(),
@@ -547,6 +556,24 @@ impl Gui {
         true
     }
 
+    /// Brings egui-sdl2's held modifiers up to date before a wheel event.
+    ///
+    /// egui-sdl2 only reads the modifiers on keys egui knows, which leaves
+    /// out Ctrl, Shift and Alt themselves. After Ctrl+, its copy stays at
+    /// "Ctrl held", and the wheel zooms instead of scrolling. The release
+    /// of a key nothing uses carries SDL's real modifiers to it.
+    fn sync_egui_modifiers(&mut self) {
+        let release = SdlEvent::KeyUp {
+            timestamp: 0,
+            window_id: self.canvas.window().id(),
+            keycode: Some(SdlKeycode::Insert),
+            scancode: Some(SdlScancode::Insert),
+            keymod: self.sdl_ctx.keyboard().mod_state(),
+            repeat: false,
+        };
+        let _ = self.egui_canvas.on_event(&self.canvas, &release);
+    }
+
     /// Polls SDL, feeds everything to egui, then routes what egui didn't
     /// consume: first to GUI actions (handled here), then to emulator events
     /// (returned to the caller).
@@ -565,6 +592,14 @@ impl Gui {
                 continue;
             }
 
+            // A settings row waiting for an input takes the next one, before
+            // egui, hotkeys and the game see it.
+            if let Some(settings) = &mut self.state.settings
+                && settings.handle_event(&event) != Capture::PassThrough
+            {
+                continue;
+            }
+
             // While the save state picker is open, arrows and Enter drive it,
             // unless a name is being typed.
             if let Some(picker) = &mut self.state.save_state_picker
@@ -577,6 +612,9 @@ impl Gui {
                 continue;
             }
 
+            if let SdlEvent::MouseWheel { .. } = event {
+                self.sync_egui_modifiers();
+            }
             if self.egui_canvas.on_event(&self.canvas, &event).consumed {
                 continue;
             }
@@ -676,12 +714,6 @@ impl Gui {
         widgets::warning_box(ctx, area, &mut state.warning_popup);
         widgets::save_state_picker(ctx, area, &mut state.save_state_picker);
         widgets::notification(ctx, area, &mut state.notification);
-        widgets::config_error_box(
-            ctx,
-            area,
-            state.config_ui.as_mut(),
-            &state.config_load.error,
-        );
         #[cfg(feature = "plugins")]
         widgets::plugin_perm_request(
             ctx,
@@ -706,6 +738,9 @@ impl Gui {
         let mut menu_bar_bottom = 0.0;
         self.egui_canvas.run_ui(|ui| {
             menu_bar_bottom = widgets::menu_bar(ui, &self.state, &data, &mut commands);
+            if let Some(settings) = &mut self.state.settings {
+                widgets::settings::settings_page(ui, settings, &self.state.config_load);
+            }
             // Windows may cover the game, but not the menu bar.
             let mut area = ui.ctx().content_rect();
             area.min.y = area.min.y.max(menu_bar_bottom);
@@ -721,10 +756,10 @@ impl Gui {
             }
             events.push(RSnesEvent::SlotAction(action));
         }
-        if let Some(config_info) = &mut self.state.config_ui
-            && let Some(action) = config_info.action.take()
+        if let Some(settings) = &mut self.state.settings
+            && let Some(action) = settings.action.take()
         {
-            self.run_config_ui_action(action);
+            self.run_settings_action(action);
         }
 
         let ctx = &self.egui_canvas.ctx;
@@ -804,55 +839,43 @@ impl Gui {
         }
     }
 
-    fn run_config_ui_action(&mut self, action: ConfigUiAction) {
-        match action {
-            ConfigUiAction::Close => self.state.config_ui = None,
-            ConfigUiAction::Reload => self.state.reload_config(),
-            ConfigUiAction::CreateEmptyConfig => {
-                if self.create_new_config().is_some() {
-                    self.state.reload_config();
-                }
+    /// Creates the config file with every default setting written out, and
+    /// loads it. Never overwrites a file.
+    fn create_config_file(&mut self) {
+        let Some((path, mut file)) = self.create_new_config() else {
+            return;
+        };
+        match file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()) {
+            Ok(()) => {
+                drop(file);
+                self.state.reload_config();
             }
-            ConfigUiAction::CreateDefaultConfig => {
-                let Some((path, mut file)) = self.create_new_config() else {
-                    return;
-                };
-                match file.write_all(crate::assets::DEFAULT_CONFIG_FILE.as_bytes()) {
-                    Ok(()) => {
-                        drop(file);
-                        self.state.reload_config();
-                    }
-                    Err(write_err) => match std::fs::remove_file(path) {
-                        Ok(()) => self.pass_error(Box::new(write_err)),
-                        Err(rm_err) => {
-                            let path = format!("{path:?}");
-                            self.pass_error(
-                                format!(
-                                    "\
-                                Failed to create default config. \n\
-                                The config file {path} was successfully created, \
-                                but we failed to write in it because of [{write_err}], \
-                                then tried to remove it since it might contain invalid data, \
-                                and that failed too: [{rm_err}]\n\
-                                You may try to remove or clean up the file yourself."
-                                )
-                                .into(),
-                            );
-                        }
-                    },
+            Err(write_err) => match std::fs::remove_file(path) {
+                Ok(()) => self.pass_error(Box::new(write_err)),
+                Err(rm_err) => {
+                    let path = format!("{path:?}");
+                    self.pass_error(
+                        format!(
+                            "\
+                        Failed to create default config. \n\
+                        The config file {path} was successfully created, \
+                        but we failed to write in it because of [{write_err}], \
+                        then tried to remove it since it might contain invalid data, \
+                        and that failed too: [{rm_err}]\n\
+                        You may try to remove or clean up the file yourself."
+                        )
+                        .into(),
+                    );
                 }
-            }
-            ConfigUiAction::OpenConfigFile => {
-                if let Some(path) = &self.state.config_load.path {
-                    self.unwrap_result(opener::open(path))
-                } else {
-                    // only fails when we don't have a path for the config file,
-                    // trying to reload will open the config error box or show
-                    // a notification that the config file is still invalid if
-                    // it was already open
-                    self.state.reload_config();
-                }
-            }
+            },
+        }
+    }
+
+    /// Opens the config file with the default application for editing.
+    fn open_config_file(&mut self) {
+        match &self.state.config_load.path {
+            Some(path) => self.unwrap_result(opener::open(path)),
+            None => self.pass_error(Box::new(config::ConfigLoadError::NoConfigPath)),
         }
     }
 }
