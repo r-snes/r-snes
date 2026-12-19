@@ -13,6 +13,8 @@ mod audio;
 mod config;
 mod dma;
 mod gui;
+#[cfg(feature = "headless")]
+mod headless;
 mod rsnes;
 mod save_state;
 
@@ -443,6 +445,13 @@ struct Cli {
     /// Use together with `-c` to check a config file for correctness
     #[cfg_attr(feature = "cli", arg(long, default_value_t = false))]
     pub verify_config: bool,
+
+    /// Runs the commands of SCRIPT (`-` for stdin) without opening a
+    /// window, then exits. Needs a ROM. See the "Headless mode" page of
+    /// the book.
+    #[cfg(feature = "headless")]
+    #[arg(long, value_name = "SCRIPT", requires = "rom")]
+    pub headless: Option<PathBuf>,
 }
 
 // Special handling for the default of Cli's `config_file` field:
@@ -523,6 +532,14 @@ fn main() -> Result<(), String> {
         }
     };
 
+    #[cfg(feature = "headless")]
+    if let Some(script) = cli.headless {
+        return cfg_select! {
+            feature = "plugins" => run_headless(&script, cli.rom, cli.load_plugin_noconfirm),
+            _ => run_headless(&script, cli.rom),
+        };
+    }
+
     let emu = match cli.rom.as_ref().map(|path| (path, RSnesCore::load_rom(path))) {
         Some((path, Err(e))) => {
             log::error!("Error loading ROM provided from CLI path {path:?}: {e}");
@@ -546,6 +563,55 @@ fn main() -> Result<(), String> {
         },
         _ => gui_loop(emu, config),
     }
+}
+
+/// Runs a headless script (see [`headless`]) on `rom`, with an optional
+/// plugin granted every permission it asks for.
+#[cfg(feature = "headless")]
+fn run_headless(
+    script: &std::path::Path,
+    rom: Option<PathBuf>,
+    #[cfg(feature = "plugins")] plugin: Option<PathBuf>,
+) -> Result<(), String> {
+    use std::io::{IsTerminal, Write};
+
+    let rom = rom.ok_or("--headless needs a ROM")?;
+    let core = RSnesCore::load_rom(&rom).map_err(|e| e.to_string())?;
+
+    #[cfg(feature = "plugins")]
+    let mut emu = {
+        let plugin = plugin
+            .map(|p| Plugin::load_from_file(&p))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        RSnesEmu::new_with_plugin(core, plugin).map_err(|e| e.to_string())?
+    };
+    #[cfg(not(feature = "plugins"))]
+    let mut emu = RSnesEmu::new(core);
+
+    // A person typing in a terminal gets a prompt; a program reading the
+    // output gets a `.` line after each command, to know when it is done.
+    let options = headless::Options {
+        end_markers: !io::stdout().is_terminal(),
+        prompt: script.as_os_str() == "-" && io::stdin().is_terminal(),
+    };
+    let mut out = io::stdout().lock();
+    let result = if script.as_os_str() == "-" {
+        if options.prompt {
+            writeln!(out, "Type `help` for the list of commands, `quit` to stop.")
+                .map_err(|e| e.to_string())?;
+        }
+        headless::run_script(&mut emu, io::stdin().lock(), &mut out, options)
+    } else {
+        let file = fs::File::open(script).map_err(|e| e.to_string())?;
+        headless::run_script(&mut emu, io::BufReader::new(file), &mut out, options)
+    };
+
+    #[cfg(feature = "plugins")]
+    if let Some(p) = emu.plugin_mut() {
+        p.run_exit().map_err(|e| e.to_string())?;
+    }
+    result.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

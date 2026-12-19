@@ -16,4 +16,5 @@
 # Contributing
 
 - [Architecture](architecture.md)
+- [Headless mode](headless.md)
 - [Building the documentation](building-docs.md)

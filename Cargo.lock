@@ -3268,6 +3268,7 @@ dependencies = [
  "piccolo",
  "piccolo-util",
  "plugins",
+ "png",
  "postcard",
  "ppu",
  "rfd",

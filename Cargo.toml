@@ -89,6 +89,7 @@ egui-sdl2 = { version = "0.12.0", default-features = false, features = [
 ] }
 rfd = "0.17.2"
 clap = { version = "^4.6.0", features = ["derive"], optional = true }
+png = { version = "0.18.1", optional = true }
 duplicate.workspace = true
 serde.workspace = true
 postcard.workspace = true
@@ -122,6 +123,9 @@ cli = ["dep:clap"]
 plugins = ["dep:piccolo", "dep:piccolo-util", "dep:plugins"]
 default = ["cli", "plugins"]
 console = []
+# `--headless SCRIPT`: run the emulator from a command script, without a
+# window (see src/headless.rs). For tooling only.
+headless = ["cli", "dep:png"]
 
 [lints]
 workspace = true
