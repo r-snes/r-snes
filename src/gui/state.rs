@@ -7,7 +7,7 @@ use egui_sdl2::egui;
 use plugins::plugin::Plugin;
 
 use super::SlotAction;
-use crate::config::{LoadedConfig, write_config};
+use crate::config::{write_config, LoadedConfig};
 use crate::gui::settings::SettingsPage;
 
 /// What a slot of the picker holds.
@@ -436,7 +436,7 @@ mod tests {
         assert!(!settings.has_changes(), "unsaved changes are lost");
         assert_eq!(
             state.notification.unwrap().text,
-            "Configuration file reloaded"
+            "Configuration file reloaded."
         );
     }
 
