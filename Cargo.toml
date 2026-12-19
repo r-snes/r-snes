@@ -125,7 +125,7 @@ default = ["cli", "plugins"]
 console = []
 # `--headless SCRIPT`: run the emulator from a command script, without a
 # window (see src/headless.rs). For tooling only.
-headless = ["cli", "dep:png"]
+headless = ["cli", "console", "dep:png"]
 
 [lints]
 workspace = true
