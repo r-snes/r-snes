@@ -20,7 +20,7 @@ target/release/r-snes game.sfc --headless -
 target/release/r-snes game.sfc --headless script.txt
 ```
 
-With `--load-plugin-noconfirm plugin.lua`, the plugin runs too, and the `action` command runs its default action.
+With `--load-plugin-noconfirm plugin.lua`, the plugin runs too, and the `action` command runs its default action (in builds with the `plugins` feature, on by default).
 
 ## Typing commands
 
@@ -75,7 +75,7 @@ After `watch`, each `run` prints one line per change to the watched bytes, with 
 line 63 dot 165 pc 009765 7E0B70 B5 -> BD
 ```
 
-Here, the instruction at `00:9765` changed the byte at `7E0B70` from `B5` to `BD` while the PPU was drawing line 63. A write made by DMA shows the address of the last instruction the CPU ran. Writes made by `poke`, `pin` and `load` are not reported. `watch` again replaces the watched bytes, and `unwatch` stops watching.
+Here, the instruction at `00:9765` changed the byte at `7E0B70` from `B5` to `BD` while the PPU was drawing line 63. A write made by DMA shows the address of the last instruction the CPU ran, and a write made before any instruction started shows `??????`. Writes made by `poke`, `pin` and `load` are not reported. `watch` again replaces the watched bytes, and `unwatch` stops watching.
 
 ## Scripts
 
