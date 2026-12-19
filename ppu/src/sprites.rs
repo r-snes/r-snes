@@ -24,6 +24,9 @@ impl Renderer {
     /// Builds the OBJ line of scanline `y`.
     pub fn build_obj_line(&mut self, ppu: &PPU, y: usize) {
         self.obj_line.fill(None);
+        if ppu.force_blank() {
+            return;
+        }
 
         let objsel = ppu.regs.objsel;
         let oamadd = ppu.regs.oamadd;
@@ -484,5 +487,24 @@ mod tests {
         assert_eq!(fb_pixel(&r, 100, 0), red);
         assert_eq!(fb_pixel(&r, 103, 0), red);
         assert_eq!(fb_pixel(&r, 104, 0), (0, 0, 0));
+    }
+
+    // Force blank at the start of the line: no sprites, and those of the previous line are cleared.
+    #[test]
+    fn test_obj_line_is_empty_in_force_blank() {
+        let mut ppu = PPU::new();
+        ppu.write(0x2100, 0x0F);
+        for row in 0..8 {
+            ppu.vram.memory[row] = 0x00FF; // tile 0: color 1
+        }
+        write_sprite(&mut ppu, 0, 0, 0, 0, 0);
+
+        let mut r = Renderer::new();
+        r.build_obj_line(&ppu, 0);
+        assert!(r.obj_line[0].is_some());
+
+        ppu.write(0x2100, 0x8F);
+        r.build_obj_line(&ppu, 0);
+        assert!(r.obj_line.iter().all(Option::is_none));
     }
 }
