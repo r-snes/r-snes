@@ -248,7 +248,6 @@ fn game_rect(width: u32, height: u32, menu_bar: u32) -> Option<Rect> {
 impl Gui {
     pub const FRAME_RATE: u16 = 60;
     pub const FRAME_DURATION: f64 = 1.0 / Self::FRAME_RATE as f64;
-    const STICK_DEADZONE: i16 = 13_000; // Deadzone for the analog stick, ~40% of the i16 range
     const MENU_BAR_HEIGHT: u32 = 23; // Height of the menu bar with egui's default style (22), plus 1 for its anti-aliased bottom edge, in window coordinates.
     /// Size of the game area when R-SNES opens: the SNES screen at twice
     /// its size. In window coordinates, which egui uses as points.
@@ -531,7 +530,7 @@ impl Gui {
     fn map_stick_motion(&mut self, axis: sdl2::controller::Axis, value: i16) -> Vec<RSnesEvent> {
         use sdl2::controller::Axis;
 
-        let dz = Self::STICK_DEADZONE;
+        let dz = self.config().general.stick_deadzone();
         let mut out = Vec::new();
 
         match axis {

@@ -35,6 +35,8 @@ Buttons are mapped by position, so the layout matches the original SNES controll
 | Start | Start / Menu |
 | Select | Back / View |
 
+The left stick counts as a direction once it is pushed past 40% of its range. You can change this with the `joystick_deadzone` option (a percentage from 0 to 100) in the `[general]` section of the config file.
+
 ## Shortcuts
 
 | Action | Shortcut | Menu |
