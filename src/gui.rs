@@ -1,4 +1,5 @@
 pub mod command;
+pub mod input;
 pub mod show_os_string;
 pub mod state;
 #[cfg(test)]
@@ -13,17 +14,18 @@ use std::path::{Path, PathBuf};
 
 use egui_sdl2::canvas::EguiCanvas;
 use egui_sdl2::{egui, sdl2};
-use sdl2::audio::{AudioQueue, AudioSpecDesired};
-use sdl2::controller::{Button as ControllerButton, GameController};
-use sdl2::event::{Event as SdlEvent, WindowEvent};
-use sdl2::keyboard::Keycode;
-use sdl2::pixels::Color;
-use sdl2::rect::Rect;
-use sdl2::render::{Canvas, Texture};
-use sdl2::video::Window;
+use sdl2::audio::{AudioQueue as SdlAudioQueue, AudioSpecDesired as SdlAudioSpecDesired};
+use sdl2::controller::GameController as SdlGameController;
+use sdl2::event::{Event as SdlEvent, WindowEvent as SdlWindowEvent};
+use sdl2::keyboard::Keycode as SdlKeycode;
+use sdl2::pixels::Color as SdlColor;
+use sdl2::rect::Rect as SdlRect;
+use sdl2::render::{Canvas as SdlCanvas, Texture as SdlTexture};
+use sdl2::video::Window as SdlWindow;
 
 use ppu::constants::{FRAMEBUFFER_HEIGHT, FRAMEBUFFER_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH};
 
+use crate::config::input::Player;
 #[cfg(not(tarpaulin_include))]
 use crate::config::{self, LoadedConfig, RSnesConfig};
 #[cfg(not(tarpaulin_include))]
@@ -41,7 +43,7 @@ use state::PendingPlugin;
 pub struct Gui {
     _sdl_ctx: sdl2::Sdl,
     /// The window's canvas. The game and egui are both drawn on it.
-    canvas: Canvas<Window>,
+    canvas: SdlCanvas<SdlWindow>,
     egui_canvas: EguiCanvas,
     event_pump: sdl2::EventPump,
 
@@ -49,16 +51,17 @@ pub struct Gui {
     /// i16 at the DSP's native 32 kHz (`Apu::drain_samples` format), so no
     /// resampling or format conversion happens anywhere in between.
     /// Opened paused; call `audio_play` to start output.
-    audio_queue: AudioQueue<i16>,
+    audio_queue: SdlAudioQueue<i16>,
 
-    framebuffer_texture: Option<Texture>,
+    framebuffer_texture: Option<SdlTexture>,
     /// Persistent overlay state — survives across frames.
     state: GuiState,
 
     _controller_subsystem: sdl2::GameControllerSubsystem,
-    controller: Option<GameController>,
-    /// Which stick directions are currently held past the deadzone.
-    stick_dirs: StickDirs,
+    /// The open controllers.
+    controllers: Vec<SdlGameController>,
+    /// The player of each controller, and where its sticks are pushed.
+    pads: input::Pads,
 }
 
 /// Everything the GUI might need to display, handed in fresh each frame.
@@ -85,7 +88,8 @@ pub struct GuiFrameData<'a> {
 /// (`$4218`/`$4219`) via [`SnesButton::mask`]. The GUI produces these in
 /// response to key presses; the core stores the layout, so the GUI never
 /// needs to know the hardware bit order.
-#[derive(PartialEq, Eq, Debug, Clone, Copy)]
+#[derive(PartialEq, Eq, Hash, Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SnesButton {
     R = 4,
     L,
@@ -112,16 +116,6 @@ impl SnesButton {
     }
 }
 
-/// Latched state of the left analog stick's four cardinal directions,
-/// so axis-motion events can be turned into press/release edges.
-#[derive(Default, Clone, Copy)]
-struct StickDirs {
-    up: bool,
-    down: bool,
-    left: bool,
-    right: bool,
-}
-
 #[derive(PartialEq, Eq, Debug)]
 pub enum RSnesEvent {
     /// Load a new ROM, showing a file picker (closes current game)
@@ -139,11 +133,11 @@ pub enum RSnesEvent {
     /// Pause or resume emulation
     TogglePause,
 
-    /// A key mapped to an emulated button has been pressed
-    ButtonDown(SnesButton),
+    /// A key mapped to an emulated button of a player has been pressed
+    ButtonDown(Player, SnesButton),
 
-    /// A key mapped to an emulated button has been released
-    ButtonUp(SnesButton),
+    /// A key mapped to an emulated button of a player has been released
+    ButtonUp(Player, SnesButton),
 
     /// Save the game to the first free save slot, or over the oldest one
     QuickSaveState,
@@ -228,7 +222,7 @@ fn picker_entry(ctx: &egui::Context, states: &GameSaveStates, slot: usize) -> Pi
 ///
 /// The result never overlaps the bar. `None` when no space is left
 /// (e.g. a minimised window).
-fn game_rect(width: u32, height: u32, menu_bar: u32) -> Option<Rect> {
+fn game_rect(width: u32, height: u32, menu_bar: u32) -> Option<SdlRect> {
     let avail_height = height.checked_sub(menu_bar)?;
     if width == 0 || avail_height == 0 {
         return None;
@@ -241,14 +235,13 @@ fn game_rect(width: u32, height: u32, menu_bar: u32) -> Option<Rect> {
 
     let x = (width - w) / 2;
     let y = menu_bar + (avail_height - h) / 2;
-    Some(Rect::new(x as i32, y as i32, w, h))
+    Some(SdlRect::new(x as i32, y as i32, w, h))
 }
 
 #[cfg(not(tarpaulin_include))]
 impl Gui {
     pub const FRAME_RATE: u16 = 60;
     pub const FRAME_DURATION: f64 = 1.0 / Self::FRAME_RATE as f64;
-    const STICK_DEADZONE: i16 = 13_000; // Deadzone for the analog stick, ~40% of the i16 range
     const MENU_BAR_HEIGHT: u32 = 23; // Height of the menu bar with egui's default style (22), plus 1 for its anti-aliased bottom edge, in window coordinates.
     /// Size of the game area when R-SNES opens: the SNES screen at twice
     /// its size. In window coordinates, which egui uses as points.
@@ -285,7 +278,7 @@ impl Gui {
         let event_pump = sdl_ctx.event_pump()?;
 
         let audio_subsystem = sdl_ctx.audio()?;
-        let desired = AudioSpecDesired {
+        let desired = SdlAudioSpecDesired {
             freq: Some(32_000), // native S-DSP output rate
             channels: Some(2),  // stereo, interleaved L R
             samples: Some(512), // device buffer: 16 ms — latency vs. underrun
@@ -299,15 +292,10 @@ impl Gui {
         // into the pump, without it the pad opens fine but never emits anything.
         let controller_subsystem = sdl_ctx.game_controller()?;
         controller_subsystem.set_event_state(true);
-        let controller = (0..controller_subsystem.num_joysticks().unwrap_or(0))
-            .find_map(|i| controller_subsystem.open(i).ok());
-        log::info!(
-            "Controller: {} joystick(s) found, opened: {}",
-            controller_subsystem.num_joysticks().unwrap_or(0),
-            controller.as_ref().map_or("none", |c| c.name().leak())
-        );
+        let joysticks = controller_subsystem.num_joysticks().unwrap_or(0);
+        log::info!("Controller: {joysticks} joystick(s) found");
 
-        Ok(Gui {
+        let mut gui = Gui {
             _sdl_ctx: sdl_ctx,
             canvas,
             egui_canvas,
@@ -316,9 +304,44 @@ impl Gui {
             framebuffer_texture: None,
             state: GuiState::new(config_load),
             _controller_subsystem: controller_subsystem,
-            controller,
-            stick_dirs: StickDirs::default(),
-        })
+            controllers: Vec::new(),
+            pads: input::Pads::default(),
+        };
+        for index in 0..joysticks {
+            if gui._controller_subsystem.is_game_controller(index) {
+                gui.open_controller(index);
+            }
+        }
+        Ok(gui)
+    }
+
+    /// Opens the controller at joystick `index`: it plays the first player
+    /// without a controller.
+    fn open_controller(&mut self, index: u32) {
+        let controller = match self._controller_subsystem.open(index) {
+            Ok(controller) => controller,
+            Err(e) => {
+                log::warn!("Couldn't open controller {index}: {e}");
+                return;
+            }
+        };
+        let id = controller.instance_id();
+        // SDL also announces the controllers already opened at startup.
+        if self.controllers.iter().any(|c| c.instance_id() == id) {
+            return;
+        }
+        match self.pads.add(id) {
+            Some(player) => log::info!(
+                "Controller opened: {}, player {}",
+                controller.name(),
+                player.port() + 1
+            ),
+            None => log::info!(
+                "Controller opened: {}, every player has a controller",
+                controller.name()
+            ),
+        }
+        self.controllers.push(controller);
     }
 
     // Setup fonts (call once during initialization)
@@ -478,144 +501,6 @@ impl Gui {
         }
     }
 
-    /// Maps a keyboard key to a SNES controller button, or `None` if the key
-    /// isn't bound. This is the single place to change the key layout.
-    ///
-    /// Current layout:
-    ///   Arrows = D-pad, Z = X, Q = Y, D = A, S = B
-    ///   A = L, E = R, Return = Start, Right Shift = Select.
-    fn map_button(keycode: Keycode) -> Option<SnesButton> {
-        Some(match keycode {
-            Keycode::Z => SnesButton::X,
-            Keycode::Q => SnesButton::Y,
-            Keycode::D => SnesButton::A,
-            Keycode::S => SnesButton::B,
-            Keycode::Return => SnesButton::Start,
-            Keycode::RShift => SnesButton::Select,
-            Keycode::Up => SnesButton::Up,
-            Keycode::Down => SnesButton::Down,
-            Keycode::Left => SnesButton::Left,
-            Keycode::Right => SnesButton::Right,
-            Keycode::A => SnesButton::L,
-            Keycode::E => SnesButton::R,
-            _ => return None,
-        })
-    }
-
-    /// Maps an Xbox-style controller button to a SNES button. Positional
-    /// mapping: Xbox A = SNES B, Xbox B = SNES A, Xbox X = SNES Y, Xbox Y = SNES X,
-    /// and the rest are identicals.
-    fn map_controller_button(button: ControllerButton) -> Option<SnesButton> {
-        Some(match button {
-            ControllerButton::A => SnesButton::B,
-            ControllerButton::B => SnesButton::A,
-            ControllerButton::X => SnesButton::Y,
-            ControllerButton::Y => SnesButton::X,
-            ControllerButton::LeftShoulder => SnesButton::L,
-            ControllerButton::RightShoulder => SnesButton::R,
-            ControllerButton::Start => SnesButton::Start,
-            ControllerButton::Back => SnesButton::Select,
-            ControllerButton::DPadUp => SnesButton::Up,
-            ControllerButton::DPadDown => SnesButton::Down,
-            ControllerButton::DPadLeft => SnesButton::Left,
-            ControllerButton::DPadRight => SnesButton::Right,
-            _ => return None,
-        })
-    }
-
-    /// Turns a left-stick axis motion into button press/release edges.
-    /// The stick acts as a digital D-pad substitute: the X axis drives Left/Right,
-    /// the Y axis Up/Down (SDL's Y is positive-down). Axis motion arrives continuously,
-    /// so this compares the new position against the latched `stick_dirs`
-    /// and emits an event only when a direction crosses the deadzone, never on every motion sample.
-    fn map_stick_motion(&mut self, axis: sdl2::controller::Axis, value: i16) -> Vec<RSnesEvent> {
-        use sdl2::controller::Axis;
-
-        let dz = Self::STICK_DEADZONE;
-        let mut out = Vec::new();
-
-        match axis {
-            Axis::LeftX => {
-                Self::edge(
-                    &mut out,
-                    &mut self.stick_dirs.left,
-                    value < -dz,
-                    SnesButton::Left,
-                );
-                Self::edge(
-                    &mut out,
-                    &mut self.stick_dirs.right,
-                    value > dz,
-                    SnesButton::Right,
-                );
-            }
-            Axis::LeftY => {
-                Self::edge(
-                    &mut out,
-                    &mut self.stick_dirs.up,
-                    value < -dz,
-                    SnesButton::Up,
-                );
-                Self::edge(
-                    &mut out,
-                    &mut self.stick_dirs.down,
-                    value > dz,
-                    SnesButton::Down,
-                );
-            }
-            _ => {}
-        }
-        out
-    }
-
-    /// Emits a press or release edge when `now` differs from the latched `held` state, then updates `held`.
-    fn edge(out: &mut Vec<RSnesEvent>, held: &mut bool, now: bool, button: SnesButton) {
-        if now && !*held {
-            out.push(RSnesEvent::ButtonDown(button));
-        } else if !now && *held {
-            out.push(RSnesEvent::ButtonUp(button));
-        }
-        *held = now;
-    }
-
-    fn map_event(event: &SdlEvent) -> Option<RSnesEvent> {
-        use sdl2::keyboard::Mod;
-
-        match event {
-            SdlEvent::Quit { .. } => return Some(RSnesEvent::Quit),
-
-            SdlEvent::ControllerButtonDown { button, .. } => {
-                return Self::map_controller_button(*button).map(RSnesEvent::ButtonDown);
-            }
-            SdlEvent::ControllerButtonUp { button, .. } => {
-                return Self::map_controller_button(*button).map(RSnesEvent::ButtonUp);
-            }
-
-            _ => {}
-        }
-
-        // Controller buttons: a mapped key with no ctrl/alt held. Key releases
-        // always clear, even if a modifier is now held, so a held button can't
-        // get stuck.
-        match event {
-            SdlEvent::KeyDown {
-                keycode: Some(kc),
-                keymod,
-                ..
-            } if !keymod
-                .intersects(Mod::LCTRLMOD | Mod::RCTRLMOD | Mod::LALTMOD | Mod::RALTMOD) =>
-            {
-                Self::map_button(*kc).map(RSnesEvent::ButtonDown)
-            }
-
-            SdlEvent::KeyUp {
-                keycode: Some(kc), ..
-            } => Self::map_button(*kc).map(RSnesEvent::ButtonUp),
-
-            _ => None,
-        }
-    }
-
     /// Start (or resume) audio playback. Queued samples begin draining
     /// to the device.
     pub fn audio_play(&self) {
@@ -649,14 +534,14 @@ impl Gui {
 
     /// Moves the picker's selection with the arrows and load with Enter.
     /// Returns whether the key was used.
-    fn drive_save_state_picker(picker: &mut SaveStatePicker, key: Keycode) -> bool {
+    fn drive_save_state_picker(picker: &mut SaveStatePicker, key: SdlKeycode) -> bool {
         let row = SaveStatePicker::COLUMNS as isize;
         match key {
-            Keycode::Left => picker.move_selection(-1),
-            Keycode::Right => picker.move_selection(1),
-            Keycode::Up => picker.move_selection(-row),
-            Keycode::Down => picker.move_selection(row),
-            Keycode::Return | Keycode::KpEnter => picker.load_selected(),
+            SdlKeycode::Left => picker.move_selection(-1),
+            SdlKeycode::Right => picker.move_selection(1),
+            SdlKeycode::Up => picker.move_selection(-row),
+            SdlKeycode::Down => picker.move_selection(row),
+            SdlKeycode::Return | SdlKeycode::KpEnter => picker.load_selected(),
             _ => return false,
         }
         true
@@ -673,7 +558,7 @@ impl Gui {
             // Consuming `WindowEvent::Minimized` to avoid egui-sdl2
             // recomputing its scale to 0x0, which breaks the UI.
             if let SdlEvent::Window {
-                win_event: WindowEvent::Minimized,
+                win_event: SdlWindowEvent::Minimized,
                 ..
             } = event
             {
@@ -697,50 +582,48 @@ impl Gui {
             }
 
             match &event {
+                // `which` is the joystick index when added, the instance id when removed.
                 SdlEvent::ControllerDeviceAdded { which, .. } => {
-                    log::info!("Controller added: index {which}");
-                    if self.controller.is_none() {
-                        self.controller = self._controller_subsystem.open(*which).ok();
-                    }
+                    self.open_controller(*which);
                     continue;
                 }
                 SdlEvent::ControllerDeviceRemoved { which, .. } => {
-                    log::info!("Controller removed: index {which}");
-                    if self.controller.as_ref().is_some_and(|c| c.instance_id() == *which) {
-                        self.controller = None;
+                    log::info!("Controller removed: {which}");
+                    if let Some(index) =
+                        self.controllers.iter().position(|c| c.instance_id() == *which)
+                    {
+                        self.controllers.remove(index);
                     }
+                    self.pads.remove(*which, &mut out);
                     continue;
                 }
                 _ => {}
             }
 
-            // Analog stick needs &mut self (latched edge state) and can emit several events at once,
-            // so it's handled here rather than in the stateless `map_event`.
-            if let SdlEvent::ControllerAxisMotion { axis, value, .. } = &event {
-                out.extend(self.map_stick_motion(*axis, *value));
+            if let SdlEvent::Quit { .. } = event {
+                out.push(RSnesEvent::Quit);
                 continue;
             }
 
-            // Shortcuts take priority over emulator buttons.
-            if let SdlEvent::KeyDown {
-                keycode: Some(key),
-                keymod,
-                repeat: false,
-                ..
-            } = &event
-                && let Some(cmd) = Command::from_key(*key, *keymod)
-            {
-                // Escape close opened overlays first before closing the ROM or quitting.
+            let mut hotkeys = Vec::new();
+            let players = self.pads.players_of(&event);
+            for edge in input::input_edges(&event, &mut self.pads) {
+                input::route(
+                    edge,
+                    players,
+                    &self.state.config_load.config,
+                    &mut hotkeys,
+                    &mut out,
+                );
+            }
+            for cmd in hotkeys {
+                // Escape closes the open overlays first, before closing the
+                // ROM or quitting.
                 let closed_menu =
                     cmd == Command::CloseRom && (self.popup_open() || self.state.close_all());
                 if !closed_menu {
                     commands.push(cmd);
                 }
-                continue;
-            }
-
-            if let Some(rsnes_event) = Self::map_event(&event) {
-                out.push(rsnes_event);
             }
         }
         out
@@ -751,13 +634,13 @@ impl Gui {
         framebuffer: &ppu::rendering::RawFramebuffer,
         menu_bar: u32,
     ) -> Result<(), String> {
-        use sdl2::pixels::PixelFormatEnum;
+        use sdl2::pixels::PixelFormatEnum as SdlPixelFormatEnum;
 
         if self.framebuffer_texture.is_none() {
             let texture_creator = self.canvas.texture_creator();
             let texture = texture_creator
                 .create_texture_streaming(
-                    PixelFormatEnum::RGB24,
+                    SdlPixelFormatEnum::RGB24,
                     FRAMEBUFFER_WIDTH as u32,
                     FRAMEBUFFER_HEIGHT as u32,
                 )
@@ -859,7 +742,7 @@ impl Gui {
         });
         let menu_bar_px = (menu_bar_bottom * ppp + feathering_size).ceil() as u32;
 
-        self.canvas.set_draw_color(Color::RGB(30, 30, 35));
+        self.canvas.set_draw_color(SdlColor::RGB(30, 30, 35));
         self.canvas.clear();
         let _ = self.draw_framebuffer(framebuffer, menu_bar_px);
         self.egui_canvas.paint(&mut self.canvas);
@@ -986,19 +869,25 @@ mod tests {
         let mut picker = test_picker(&egui::Context::default());
 
         for (key, selected) in [
-            (Keycode::Right, 1),
-            (Keycode::Down, 6),
-            (Keycode::Left, 5),
-            (Keycode::Up, 0),
+            (SdlKeycode::Right, 1),
+            (SdlKeycode::Down, 6),
+            (SdlKeycode::Left, 5),
+            (SdlKeycode::Up, 0),
         ] {
             assert!(Gui::drive_save_state_picker(&mut picker, key), "{key}");
             assert_eq!(picker.selected, selected, "after {key}");
         }
-        assert!(Gui::drive_save_state_picker(&mut picker, Keycode::Return));
+        assert!(Gui::drive_save_state_picker(
+            &mut picker,
+            SdlKeycode::Return
+        ));
         assert_eq!(picker.action, Some(SlotAction::Load(1)));
 
         picker.action = None;
-        assert!(Gui::drive_save_state_picker(&mut picker, Keycode::KpEnter));
+        assert!(Gui::drive_save_state_picker(
+            &mut picker,
+            SdlKeycode::KpEnter
+        ));
         assert_eq!(picker.action, Some(SlotAction::Load(1)));
     }
 
@@ -1006,7 +895,12 @@ mod tests {
     fn other_keys_are_left_to_the_game() {
         let mut picker = test_picker(&egui::Context::default());
 
-        for key in [Keycode::Z, Keycode::Space, Keycode::Escape, Keycode::F4] {
+        for key in [
+            SdlKeycode::Z,
+            SdlKeycode::Space,
+            SdlKeycode::Escape,
+            SdlKeycode::F4,
+        ] {
             assert!(!Gui::drive_save_state_picker(&mut picker, key), "{key}");
         }
         assert_eq!(picker.selected, 0);

@@ -1,3 +1,5 @@
+pub mod input;
+
 use enumset::{EnumSet, EnumSetType, enum_set};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -39,6 +41,10 @@ impl LoadedConfig {
 pub struct RSnesConfig {
     /// simpler general options
     pub general: GeneralConfig,
+    /// the inputs of the SNES controllers
+    pub input: input::InputConfig,
+    /// the inputs of the menu commands
+    pub hotkeys: input::HotkeysConfig,
 }
 
 #[derive(Deserialize)]
