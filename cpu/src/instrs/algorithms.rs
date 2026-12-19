@@ -348,9 +348,6 @@ mod tests {
             ..Default::default()
         };
 
-        let b: u8 = (1 << 1) | 1;
-        println!("b: {b}");
-
         super::rol(&mut a, &mut p);
 
         assert_eq!(a, DUP_res);
@@ -378,9 +375,6 @@ mod tests {
             Z: !DUP_z,
             ..Default::default()
         };
-
-        let b: u8 = (1 << 1) | 1;
-        println!("b: {b}");
 
         super::ror(&mut a, &mut p);
 

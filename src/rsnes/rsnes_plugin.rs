@@ -82,7 +82,7 @@ impl RSnesCore {
             "__newindex",
             Callback::from_fn(ctx.mutation(), |ctx, _, mut stack| {
                 let _: (Table, Value, Value) = stack.consume(ctx)?;
-                println!("user code tried to write to cpu regs");
+                log::debug!("user code tried to write to cpu regs");
                 Ok(piccolo::CallbackReturn::Return)
             }),
         );

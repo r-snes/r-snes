@@ -22,6 +22,18 @@ pub enum Command {
     TogglePause,
     /// Show or hide the ROM information window.
     ToggleRomInfo,
+    /// Save the game to the first free save slot, or over the oldest one.
+    QuickSaveState,
+    /// Load the most recent save slot.
+    LoadLatestState,
+    /// Go back to the state before the last load.
+    UndoLoadState,
+    /// Open the save state window, or close it if it is open.
+    ChooseSaveState,
+    /// Reload the configuration from the filesystem
+    ReloadConfig,
+    /// Show or hide the config error window.
+    ToggleConfigErrors,
     /// Pick a Lua plugin with a file dialog. Only possible with no game running,
     /// since the plugin is injected when the next ROM starts.
     #[cfg(feature = "plugins")]
@@ -78,6 +90,12 @@ impl Command {
         Command::Reset,
         Command::TogglePause,
         Command::ToggleRomInfo,
+        Command::QuickSaveState,
+        Command::LoadLatestState,
+        Command::UndoLoadState,
+        Command::ChooseSaveState,
+        Command::ToggleConfigErrors,
+        Command::ReloadConfig,
         #[cfg(feature = "plugins")]
         Command::LoadPlugin,
         #[cfg(feature = "plugins")]
@@ -92,6 +110,12 @@ impl Command {
             Command::Reset => Shortcut::ctrl(Keycode::R),
             Command::TogglePause => Shortcut::plain(Keycode::P),
             Command::ToggleRomInfo => Shortcut::plain(Keycode::F1),
+            Command::QuickSaveState => Shortcut::plain(Keycode::F2),
+            Command::LoadLatestState => Shortcut::plain(Keycode::F3),
+            Command::UndoLoadState => Shortcut::ctrl(Keycode::F3),
+            Command::ChooseSaveState => Shortcut::plain(Keycode::F4),
+            Command::ReloadConfig => Shortcut::ctrl(Keycode::T),
+            Command::ToggleConfigErrors => Shortcut::ctrl(Keycode::E),
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => Shortcut::ctrl(Keycode::P),
             #[cfg(feature = "plugins")]
@@ -113,9 +137,20 @@ impl Command {
         let rom_loaded = data.rom_info.is_some();
         match self {
             Command::OpenRom | Command::Quit => true,
-            Command::CloseRom | Command::Reset | Command::TogglePause | Command::ToggleRomInfo => {
-                rom_loaded
-            }
+            Command::CloseRom
+            | Command::Reset
+            | Command::TogglePause
+            | Command::ToggleRomInfo
+            | Command::QuickSaveState
+            | Command::LoadLatestState
+            | Command::UndoLoadState
+            | Command::ChooseSaveState => rom_loaded,
+
+            // we allow the user to open the config error box even when there's no error
+            // so that they can see the "Config file OK" message
+            Command::ToggleConfigErrors => true,
+
+            Command::ReloadConfig => true,
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => !rom_loaded,
             #[cfg(feature = "plugins")]
@@ -198,6 +233,22 @@ mod tests {
         assert!(!Command::Reset.is_enabled(&idle));
         assert!(!Command::TogglePause.is_enabled(&idle));
         assert!(!Command::ToggleRomInfo.is_enabled(&idle));
+        assert!(!Command::QuickSaveState.is_enabled(&idle));
+        assert!(!Command::LoadLatestState.is_enabled(&idle));
+        assert!(!Command::UndoLoadState.is_enabled(&idle));
+        assert!(!Command::ChooseSaveState.is_enabled(&idle));
         assert!(Command::OpenRom.is_enabled(&idle));
+    }
+
+    #[test]
+    fn f3_loads_the_latest_state_and_ctrl_f3_undoes_a_load() {
+        assert_eq!(
+            Command::from_key(Keycode::F3, Mod::NOMOD),
+            Some(Command::LoadLatestState)
+        );
+        assert_eq!(
+            Command::from_key(Keycode::F3, Mod::RCTRLMOD),
+            Some(Command::UndoLoadState)
+        );
     }
 }

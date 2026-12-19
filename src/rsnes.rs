@@ -17,11 +17,12 @@ use ppu::ppu::PPU;
 use ppu::ppu::PpuEvent;
 use ppu::ppu::ScanlineKind;
 use std::error::Error;
-use std::ops::DerefMut;
+use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(feature = "plugins")]
 use std::time::{Duration, Instant};
+#[cfg(feature = "plugins")]
 use std::{cell::RefCell, rc::Rc};
 
 /// Live state of a host-side controller, driven by user input.
@@ -50,7 +51,7 @@ impl JoypadState {
 /// without anything else: no GUI handles, no additional resources for
 /// plugin execution; just the hardware components.
 pub struct RSnesCore {
-    pub _rom_path: PathBuf,
+    pub rom_path: PathBuf,
     pub bus: Bus,
     pub cpu: CPU,
     pub ppu: PPU,
@@ -62,6 +63,9 @@ pub struct RSnesCore {
     pub dma: Dma,
     pub nmi_line: bool,
     pub joypads: [JoypadState; 2],
+    /// CRC32 of the ROM (without copier header), computed once at load.
+    /// Identifies the game: a save state is only loaded into the same ROM.
+    pub rom_checksum: u32,
 }
 
 /// Snapshot of the loaded ROM's metadata for display in the GUI.
@@ -71,7 +75,7 @@ pub struct RSnesCore {
 #[derive(Clone)]
 pub struct RomInfo {
     pub path: PathBuf,
-    /// Actual size of the ROM file on disk, in KB - not the header's
+    /// Actual size of the ROM file on disk, in KiB - not the header's
     /// `rom_size` exponent, which is what the cartridge *claims*.
     pub file_size_kb: usize,
     pub header: RomHeader,
@@ -81,7 +85,7 @@ impl RSnesCore {
     /// Builds a display snapshot of the loaded ROM's metadata.
     pub fn rom_info(&self) -> RomInfo {
         RomInfo {
-            path: self._rom_path.clone(),
+            path: self.rom_path.clone(),
             file_size_kb: self.bus.cart.rom.len() / 1024,
             header: self.bus.cart.header.clone(),
         }
@@ -105,13 +109,20 @@ impl RSnesCore {
 
     pub fn load_rom<P: AsRef<Path>>(rom_path: &P) -> Result<Self, Box<dyn Error>> {
         let bus = Bus::new(rom_path)?;
+        if let Some(warning) = bus.cart.chip_warning() {
+            log::warn!("warning: {warning}");
+        }
+        if let Some(note) = bus.cart.chip_note() {
+            log::info!("note: {note}");
+        }
+        let rom_checksum = crc32fast::hash(&bus.cart.rom);
         let cpu = CPU::poweron();
         let ppu = PPU::new();
         let ppu_renderer = ppu::Renderer::new();
         let apu = Apu::new();
 
         Ok(Self {
-            _rom_path: rom_path.as_ref().to_path_buf().clone(),
+            rom_path: rom_path.as_ref().to_path_buf().clone(),
             bus,
             cpu,
             ppu,
@@ -123,6 +134,7 @@ impl RSnesCore {
             dma: Dma::default(),
             nmi_line: false,
             joypads: Default::default(),
+            rom_checksum,
         })
     }
 
@@ -133,6 +145,8 @@ impl RSnesCore {
 
         self.apu.reset();
         self.apu_cycle_debt = 0;
+
+        self.bus.cart.reset_chip();
     }
 
     /// This function will be called every master cycle, it will update the
@@ -141,6 +155,7 @@ impl RSnesCore {
         self.sync_controllers();
         self.update_ppu_cycles();
         self.update_apu_cycles();
+        self.bus.cart.step_chip(1);
 
         self.bus.io.step_auto_joypad();
         self.poll_hdma_start();
@@ -174,7 +189,9 @@ impl RSnesCore {
             return;
         }
 
-        match self.cpu.cycle_with_irqb(!self.bus.io.timeup_flag()) {
+        // IRQB is active low: the H/V timer and the cartridge chip share the line
+        let irq = self.bus.io.timeup_flag() || self.bus.cart.chip_irq();
+        match self.cpu.cycle_with_irqb(!irq) {
             CycleResult::Internal => {
                 self.cpu_master_cycles_to_wait = 6; // TODO : Confirm internal cpu cycle is 6 master cycles
             }
@@ -356,7 +373,7 @@ impl RSnesEmu {
     const REAL_TIME_CHECK_PERIOD_CYCLES: u64 = 16384;
 
     #[cfg_attr(
-        feature = "plugins",
+        all(feature = "plugins", not(test)),
         expect(unused, reason = "unused for now, but makes sense to have")
     )]
     pub fn new(core: RSnesCore) -> Self {
@@ -383,6 +400,16 @@ impl RSnesEmu {
         Ok(Self { core: rc, plugin })
     }
 
+    /// The console, to read it.
+    pub fn core(&self) -> impl Deref<Target = RSnesCore> {
+        #[cfg(feature = "plugins")]
+        return self.core.borrow();
+
+        #[cfg(not(feature = "plugins"))]
+        return &self.core;
+    }
+
+    /// The console, to change it.
     pub fn core_mut(&mut self) -> impl DerefMut<Target = RSnesCore> {
         #[cfg(feature = "plugins")]
         return self.core.borrow_mut();
@@ -526,6 +553,21 @@ mod tests {
         rsnes.cpu_master_cycles_to_wait = 0;
 
         assert_eq!(rsnes.bus.wram.read(snes_addr!(0:0x1234)).0, 0x42);
+    }
+
+    #[test]
+    fn update_steps_the_coprocessor_once_per_master_cycle() {
+        let mut rsnes = TestRsnesCore::new();
+        let (chip, cycles) = bus::cartridge::coprocessor::test_chip::TestChip::new(u64::MAX);
+        rsnes.bus.cart.chip = Some(Box::new(chip));
+
+        for _ in 0..100 {
+            rsnes.update();
+        }
+        assert_eq!(cycles.get(), 100);
+
+        rsnes.reset();
+        assert_eq!(cycles.get(), 0);
     }
 
     #[test]
@@ -806,7 +848,7 @@ mod tests {
     }
 
     fn fb_rgb(rsnes: &RSnesCore, x: usize, y: usize) -> [u8; 3] {
-        let i = (y * SCREEN_WIDTH + x) * 3;
+        let i = (2 * y * FRAMEBUFFER_WIDTH + 2 * x) * 3;
         let fb = &rsnes.ppu_renderer.framebuffer;
         [fb[i], fb[i + 1], fb[i + 2]]
     }
@@ -825,10 +867,12 @@ mod tests {
 
         tick_core(&mut rsnes, HBLANK_START_DOT as u64 * 4);
 
-        let row0 = &rsnes.ppu_renderer.framebuffer[..SCREEN_WIDTH * 3];
+        // A row is 2 half-lines.
+        let row_len = FRAMEBUFFER_WIDTH * 3 * 2;
+        let row0 = &rsnes.ppu_renderer.framebuffer[..row_len];
         assert!(row0.iter().all(|&b| b == 0), "scanline 1 drew row 0");
 
-        let row1 = &rsnes.ppu_renderer.framebuffer[SCREEN_WIDTH * 3..SCREEN_WIDTH * 6];
+        let row1 = &rsnes.ppu_renderer.framebuffer[row_len..row_len * 2];
         assert!(row1.iter().all(|&b| b == 0xFF), "row 1 untouched");
     }
 

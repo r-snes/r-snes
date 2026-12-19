@@ -1,6 +1,9 @@
 //! Helpers shared by the PPU tests.
 
-use crate::constants::SCREEN_WIDTH;
+// Test helpers: left out of the coverage report.
+#![cfg(not(tarpaulin_include))]
+
+use crate::constants::FRAMEBUFFER_WIDTH;
 use crate::ppu::PPU;
 use crate::rendering::renderer::Renderer;
 
@@ -45,8 +48,44 @@ pub fn set_color(ppu: &mut PPU, entry: u8, color: u16) {
     ppu.write(0x2122, (color >> 8) as u8);
 }
 
-// RGB of the framebuffer pixel at (x, y).
-pub fn fb_pixel(r: &Renderer, x: usize, y: usize) -> (u8, u8, u8) {
-    let i = (y * SCREEN_WIDTH + x) * 3;
+// RGB of the framebuffer at column `x` (0-511), half-line `row` (0-447).
+pub fn fb_dot(r: &Renderer, x: usize, row: usize) -> (u8, u8, u8) {
+    let i = (row * FRAMEBUFFER_WIDTH + x) * 3;
     (r.framebuffer[i], r.framebuffer[i + 1], r.framebuffer[i + 2])
+}
+
+// RGB of half-pixel `x` (0-511) on screen row `y`. Without interlace, both half-lines
+// must be the same.
+pub fn fb_half_pixel(r: &Renderer, x: usize, y: usize) -> (u8, u8, u8) {
+    let top = fb_dot(r, x, 2 * y);
+    assert_eq!(
+        top,
+        fb_dot(r, x, 2 * y + 1),
+        "half-lines of ({x}, {y}) differ"
+    );
+    top
+}
+
+// RGB of pixel `x` on half-line `row` (0-447), for interlace. Outside hires, both
+// half-pixels must be the same.
+pub fn fb_half_line_pixel(r: &Renderer, x: usize, row: usize) -> (u8, u8, u8) {
+    let left = fb_dot(r, 2 * x, row);
+    assert_eq!(
+        left,
+        fb_dot(r, 2 * x + 1, row),
+        "half-pixels of ({x}, half-line {row}) differ"
+    );
+    left
+}
+
+// RGB of the screen pixel at (x, y). Outside hires and interlace, both half-pixels and
+// both half-lines must be the same.
+pub fn fb_pixel(r: &Renderer, x: usize, y: usize) -> (u8, u8, u8) {
+    let left = fb_half_pixel(r, 2 * x, y);
+    assert_eq!(
+        left,
+        fb_half_pixel(r, 2 * x + 1, y),
+        "half-pixels of ({x}, {y}) differ"
+    );
+    left
 }

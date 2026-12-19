@@ -3,7 +3,11 @@
 //! Each scanline starts with the backdrop color (CGRAM entry 0), then the BG mode
 //! renderer and the sprites draw on top through a per-column z-buffer.
 //! Force blank outputs black and INIDISP brightness is applied to every pixel.
-//! The framebuffer is double-buffered: the PPU writes to the back buffer,
+//! The framebuffer is 512 half-pixels wide: outside hires, both halves of a pixel are the same.
+//! In hires, the left half-pixel shows the sub screen and the right one the main screen.
+//! It is 448 half-lines tall: without interlace, both half-lines of a line are the same.
+//! With interlace, field 0 draws the even half-lines and field 1 the odd ones, the other half-lines keep the previous field.
+//! It is double-buffered: the PPU writes to the back buffer,
 //! the GUI reads the front one.
 
 use crate::constants::*;
@@ -12,7 +16,7 @@ use crate::vram::RawVRAM;
 use std::ops::Range;
 
 /// Raw byte array of the framebuffer in RGB888
-pub type RawFramebuffer = [u8; SCREEN_WIDTH * SCREEN_HEIGHT * 3];
+pub type RawFramebuffer = [u8; FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT * 3];
 
 // ============================================================
 // Z-order (priority) scale. Higher = closer to the front.
@@ -25,7 +29,7 @@ pub type RawFramebuffer = [u8; SCREEN_WIDTH * SCREEN_HEIGHT * 3];
 // ============================================================
 
 /// Z-order of a pixel, from back to front: a higher value is drawn in front.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct Priority(u8);
 
 impl Priority {
@@ -82,7 +86,7 @@ impl BitDepth {
 
 /// Identity of the layer that produced a pixel. Needed by color math, which
 /// enables/disables per layer (CGADSUB) and treats OBJ specially.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Layer {
     /// Backdrop color.
     Backdrop,
@@ -134,7 +138,7 @@ impl Layer {
 }
 
 /// One composited pixel of a screen (main or sub), before color math.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct LinePixel {
     /// BGR555 color.
     pub color: u16,
@@ -190,17 +194,24 @@ pub struct BgParams {
 }
 
 /// Double-buffered framebuffer and per-scanline rendering state.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Renderer {
     /// Back buffer, the PPU writes here.
+    #[serde(with = "common::serde_arrays::boxed_array")]
     pub framebuffer: Box<RawFramebuffer>,
     /// Front buffer, the GUI reads here.
+    #[serde(with = "common::serde_arrays::boxed_array")]
     pub presented: Box<RawFramebuffer>,
 
     // Per-column top pixel of each screen for the scanline being rendered.
+    #[serde(skip, default = "Renderer::blank_line")]
     main_line: Box<[LinePixel; SCREEN_WIDTH]>,
+    #[serde(skip, default = "Renderer::blank_line")]
     sub_line: Box<[LinePixel; SCREEN_WIDTH]>,
 
     // Sprite pixel of each column for the scanline being rendered.
+    // Saved, like the 2 fields below: a state saved mid-line finishes its line correctly.
+    #[serde(with = "common::serde_arrays::boxed_array")]
     pub(crate) obj_line: Box<[Option<LinePixel>; SCREEN_WIDTH]>,
 
     // Pixels 0..rendered_x of the current line are already drawn.
@@ -220,19 +231,33 @@ impl Renderer {
     /// Creates a renderer with black buffers.
     pub fn new() -> Self {
         Self {
-            framebuffer: Box::new([0; SCREEN_WIDTH * SCREEN_HEIGHT * 3]),
-            presented: Box::new([0; SCREEN_WIDTH * SCREEN_HEIGHT * 3]),
-            main_line: Box::new([LinePixel::BACKDROP; SCREEN_WIDTH]),
-            sub_line: Box::new([LinePixel::BACKDROP; SCREEN_WIDTH]),
+            framebuffer: Self::black_framebuffer(),
+            presented: Self::black_framebuffer(),
+            main_line: Self::blank_line(),
+            sub_line: Self::blank_line(),
             obj_line: Box::new([None; SCREEN_WIDTH]),
             rendered_x: 0,
             fine_hofs: [0; 4],
         }
     }
 
+    // Allocated on the heap through a Vec: on the stack, the arrays are too big for some systems.
+    fn black_framebuffer() -> Box<RawFramebuffer> {
+        vec![0; size_of::<RawFramebuffer>()]
+            .into_boxed_slice()
+            .try_into()
+            .expect("the vec has the size of a framebuffer")
+    }
+
+    /// A scanline buffer filled with backdrop pixels.
+    fn blank_line() -> Box<[LinePixel; SCREEN_WIDTH]> {
+        Box::new([LinePixel::BACKDROP; SCREEN_WIDTH])
+    }
+
     /// Swaps the back and front buffers, making the last rendered frame visible.
     pub fn swap_buffers(&mut self) {
         std::mem::swap(&mut self.framebuffer, &mut self.presented);
+        self.framebuffer.copy_from_slice(&self.presented[..]);
     }
 
     /// Returns the front buffer (last complete frame).
@@ -266,7 +291,7 @@ impl Renderer {
     pub fn render_pixels(&mut self, ppu: &PPU, y: usize, x_range: Range<usize>) {
         // Force blank: output black
         if ppu.force_blank() {
-            self.render_full_black(y, x_range);
+            self.render_full_black(ppu, y, x_range);
             return;
         }
 
@@ -276,7 +301,11 @@ impl Renderer {
             ..LinePixel::BACKDROP
         };
         let sub_bd = LinePixel {
-            color: ppu.regs.coldata,
+            color: if ppu.regs.bg_hires() {
+                main_bd.color
+            } else {
+                ppu.regs.coldata
+            },
             ..LinePixel::BACKDROP
         };
         self.main_line[x_range.clone()].fill(main_bd);
@@ -289,6 +318,7 @@ impl Renderer {
             2 => self.render_scanline_mode2(ppu, y, x_range.clone()),
             3 => self.render_scanline_mode3(ppu, y, x_range.clone()),
             4 => self.render_scanline_mode4(ppu, y, x_range.clone()),
+            5 => self.render_scanline_mode5(ppu, y, x_range.clone()),
             7 => self.render_scanline_mode7(ppu, y, x_range.clone()),
             _ => self.render_scanline_mode1(ppu, y, x_range.clone()),
         }
@@ -302,18 +332,25 @@ impl Renderer {
 
     /// Render one BG layer on pixels `x_range` of one scanline into the main and/or sub screen.
     pub fn render_bg_scanline(&mut self, ppu: &PPU, y: usize, x_range: Range<usize>, p: &BgParams) {
-        // Tile size and map size in pixels.
-        let tile_px = if p.tile16 { 16 } else { 8 };
-        let map_w = (if p.w64 { 64 } else { 32 }) * tile_px;
-        let map_h = (if p.h64 { 64 } else { 32 }) * tile_px;
-
-        let tile_words = p.bpp.tile_words();
+        // In BG hires, BG x is counted in half-pixels and tiles are always 16 half-pixels
+        // wide: 8x8 tiles become 16x8 (2 CHR tiles side by side).
+        let hires = ppu.regs.bg_hires();
+        let tile_w = if p.tile16 || hires { 16 } else { 8 };
+        let tile_h = if p.tile16 { 16 } else { 8 };
+        let map_w = (if p.w64 { 64 } else { 32 }) * tile_w;
+        let map_h = (if p.h64 { 64 } else { 32 }) * tile_h;
 
         // y is the framebuffer row (scanline - 1); BG rows are fetched with the scanline number.
         // Vertical mosaic: every line of a block reads the first line of the block.
         let mut line = y as isize + 1;
         if p.mosaic {
             line -= ppu.mosaic_voffset() as isize;
+        }
+
+        // Interlace in BG hires: BG y is counted in half-lines, field 0 shows the even ones
+        // and field 1 the odd ones. VOFS counts half-lines too, so it is not doubled.
+        if hires && ppu.interlace() {
+            line = line * 2 + ppu.field() as isize;
         }
 
         // Horizontal mosaic: blocks start at screen x = 0, whatever the scroll.
@@ -339,52 +376,85 @@ impl Renderer {
             } else {
                 (hofs, p.scroll_y)
             };
-
-            let px = (src_x + scroll_x) & (map_w - 1);
             let py = (line + scroll_y as isize).rem_euclid(map_h as isize) as usize;
-            let fine_x = px % tile_px;
-            let fine_y = py % tile_px;
 
-            let entry = Self::tilemap_entry(ppu, p.tilemap_base, (p.w64, p.h64), tile_px, px, py);
-            let tile_index = entry & 0x03FF; // bits 9:0
-            let palette_num = ((entry >> 10) & 0x07) as u8; // bits 12:10
-            let priority = (entry & 0x2000) != 0; // bit 13
-            let flip_x = (entry & 0x4000) != 0; // bit 14
-            let flip_y = (entry & 0x8000) != 0; // bit 15
-
-            // Flips mirror the whole tile (8x8 or 16x16).
-            let fx = if flip_x { tile_px - 1 - fine_x } else { fine_x };
-            let fy = if flip_y { tile_px - 1 - fine_y } else { fine_y };
-
-            // 16x16 tiles are 2x2 CHR tiles: +1 for the right half, +16 for the bottom half.
-            let chr_tile = (tile_index as usize + (fx >> 3) + ((fy >> 3) << 4)) & 0x03FF;
-            let tile_word_base = p.tiledata_base as usize + chr_tile * tile_words;
-            let color_index =
-                Self::decode_tile_pixel(&ppu.vram.memory, tile_word_base, p.bpp, fx & 7, fy & 7);
-
-            // Transparent pixel -> do nothing
-            if color_index == 0 {
-                continue;
-            }
-
-            // Direct color (CGWSEL bit 0): 8bpp layers skip CGRAM, the index is the color.
-            let color = if p.bpp == BitDepth::Eight && ppu.regs.direct_color() {
-                Self::direct_color(color_index, palette_num)
+            if hires {
+                // The left half-pixel goes to the sub screen, the right one to the main screen.
+                // HOFS counts full pixels: each step scrolls by 2 half-pixels.
+                // Mosaic counts full pixels: both half-pixels show the first half-pixel of the block.
+                for (half, screens) in [(0, (false, p.to_sub)), (1, (p.to_main, false))] {
+                    if !(screens.0 || screens.1) {
+                        continue;
+                    }
+                    let half = if p.mosaic { 0 } else { half };
+                    let px = (2 * (src_x + scroll_x) + half) & (map_w - 1);
+                    if let Some(pixel) = Self::bg_pixel(ppu, p, (tile_w, tile_h), px, py) {
+                        self.deposit_bg(ppu, bg, x, pixel, screens);
+                    }
+                }
             } else {
-                let palette_entry =
-                    p.palette_base + p.bpp.palette_offset(palette_num) + color_index;
-                ppu.cgram.read(palette_entry)
-            };
-            let prio = if priority { p.z_high } else { p.z_low };
-
-            let pixel = LinePixel {
-                color,
-                z: prio,
-                layer: p.layer,
-                obj_math: false,
-            };
-            self.deposit_bg(ppu, bg, x, pixel, (p.to_main, p.to_sub));
+                let px = (src_x + scroll_x) & (map_w - 1);
+                if let Some(pixel) = Self::bg_pixel(ppu, p, (tile_w, tile_h), px, py) {
+                    self.deposit_bg(ppu, bg, x, pixel, (p.to_main, p.to_sub));
+                }
+            }
         }
+    }
+
+    // Pixel of the BG at map pixel (px, py), or None if it is transparent.
+    // Tiles are `tile_w` x `tile_h` pixels: 8 or 16 wide (16 = 2 CHR tiles), 8 or 16 tall.
+    fn bg_pixel(
+        ppu: &PPU,
+        p: &BgParams,
+        (tile_w, tile_h): (usize, usize),
+        px: usize,
+        py: usize,
+    ) -> Option<LinePixel> {
+        let entry = Self::tilemap_entry(
+            ppu,
+            p.tilemap_base,
+            (p.w64, p.h64),
+            (tile_w, tile_h),
+            px,
+            py,
+        );
+        let tile_index = entry & 0x03FF; // bits 9:0
+        let palette_num = ((entry >> 10) & 0x07) as u8; // bits 12:10
+        let priority = (entry & 0x2000) != 0; // bit 13
+        let flip_x = (entry & 0x4000) != 0; // bit 14
+        let flip_y = (entry & 0x8000) != 0; // bit 15
+
+        // Flips mirror the whole tile (8x8, 16x8 or 16x16).
+        let fine_x = px % tile_w;
+        let fine_y = py % tile_h;
+        let fx = if flip_x { tile_w - 1 - fine_x } else { fine_x };
+        let fy = if flip_y { tile_h - 1 - fine_y } else { fine_y };
+
+        // Big tiles are made of CHR tiles: +1 for the right half, +16 for the bottom half.
+        let chr_tile = (tile_index as usize + (fx >> 3) + ((fy >> 3) << 4)) & 0x03FF;
+        let tile_word_base = p.tiledata_base as usize + chr_tile * p.bpp.tile_words();
+        let color_index =
+            Self::decode_tile_pixel(&ppu.vram.memory, tile_word_base, p.bpp, fx & 7, fy & 7);
+
+        // Transparent pixel -> do nothing
+        if color_index == 0 {
+            return None;
+        }
+
+        // Direct color (CGWSEL bit 0): 8bpp layers skip CGRAM, the index is the color.
+        let color = if p.bpp == BitDepth::Eight && ppu.regs.direct_color() {
+            Self::direct_color(color_index, palette_num)
+        } else {
+            let palette_entry = p.palette_base + p.bpp.palette_offset(palette_num) + color_index;
+            ppu.cgram.read(palette_entry)
+        };
+
+        Some(LinePixel {
+            color,
+            z: if priority { p.z_high } else { p.z_low },
+            layer: p.layer,
+            obj_math: false,
+        })
     }
 
     // Tilemap entry at map pixel (px, py). Maps bigger than 32x32 tiles are made of
@@ -393,12 +463,12 @@ impl Renderer {
         ppu: &PPU,
         tilemap_base: u16,
         (w64, h64): (bool, bool),
-        tile_px: usize,
+        (tile_w, tile_h): (usize, usize),
         px: usize,
         py: usize,
     ) -> u16 {
-        let tile_col = (px / tile_px) % if w64 { 64 } else { 32 };
-        let tile_row = (py / tile_px) % if h64 { 64 } else { 32 };
+        let tile_col = (px / tile_w) % if w64 { 64 } else { 32 };
+        let tile_row = (py / tile_h) % if h64 { 64 } else { 32 };
         let screens_wide = if w64 { 2 } else { 1 };
         let screen = (tile_row >> 5) * screens_wide + (tile_col >> 5);
         let addr =
@@ -426,7 +496,7 @@ impl Renderer {
         let base = ppu.regs.bg_tilemap_addr(2);
         let size = ppu.regs.bg_tilemap_size(2);
         let tile_px = if ppu.regs.bg_tile16(2) { 16 } else { 8 };
-        let first = Self::tilemap_entry(ppu, base, size, tile_px, bx, by) as usize;
+        let first = Self::tilemap_entry(ppu, base, size, (tile_px, tile_px), bx, by) as usize;
         let (h_entry, v_entry) = if ppu.regs.bg_mode() == 4 {
             if first & 0x8000 != 0 {
                 (0, first)
@@ -434,7 +504,8 @@ impl Renderer {
                 (first, 0)
             }
         } else {
-            let second = Self::tilemap_entry(ppu, base, size, tile_px, bx, by + 8) as usize;
+            let second =
+                Self::tilemap_entry(ppu, base, size, (tile_px, tile_px), bx, by + 8) as usize;
             (first, second)
         };
 
@@ -564,7 +635,10 @@ impl Renderer {
             _ => false,
         };
 
-        for x in x_range {
+        let hires = ppu.regs.bg_hires();
+        let row = Self::half_line(ppu, y);
+
+        for x in x_range.clone() {
             let main = self.main_line[x];
             let inside = ppu.regs.in_color_window(x);
 
@@ -574,12 +648,31 @@ impl Renderer {
 
             // Is color math active on this pixel?
             let region_ok = region(math_region, inside);
-            let layer_enabled = match main.layer {
-                Layer::Obj => (cgadsub & 0x10 != 0) && main.obj_math,
-                l => cgadsub & (1 << l.math_bit()) != 0,
-            };
 
-            let out = if region_ok && layer_enabled {
+            // Hires: the sub screen on the left half-pixel, the main screen on the right one.
+            // No main + sub math here: only the fixed color, on both half-pixels.
+            // The color window only clips the main screen to black.
+            if hires {
+                let sub = self.sub_line[x];
+                let left = if region_ok && Self::math_enabled(cgadsub, sub) {
+                    Self::color_math(sub.color, fixed, subtract, half)
+                } else {
+                    sub.color
+                };
+                let right = if region_ok && Self::math_enabled(cgadsub, main) {
+                    Self::color_math(main_color, fixed, subtract, half && keep_main)
+                } else {
+                    main_color
+                };
+
+                let (r, g, b) = Self::apply_brightness(left, brightness);
+                self.set_pixel(2 * x, row, r, g, b);
+                let (r, g, b) = Self::apply_brightness(right, brightness);
+                self.set_pixel(2 * x + 1, row, r, g, b);
+                continue;
+            }
+
+            let out = if region_ok && Self::math_enabled(cgadsub, main) {
                 let sub_transparent = use_subscreen && self.sub_line[x].layer == Layer::Backdrop;
                 let sub = if use_subscreen && !sub_transparent {
                     self.sub_line[x].color
@@ -593,7 +686,36 @@ impl Renderer {
             };
 
             let (r, g, b) = Self::apply_brightness(out, brightness);
-            self.set_pixel(x, y, r, g, b);
+            self.set_pixel(2 * x, row, r, g, b);
+            self.set_pixel(2 * x + 1, row, r, g, b);
+        }
+
+        self.finish_line(ppu, y, x_range);
+    }
+
+    // Half-line where framebuffer row `y` is drawn. With interlace, field 0 draws the even half-lines and field 1 the odd ones, which puts field 1 half a line lower.
+    fn half_line(ppu: &PPU, y: usize) -> usize {
+        2 * y + (ppu.interlace() && ppu.field()) as usize
+    }
+
+    // Without interlace, copies pixels `x_range` of the first half-line of row `y` to the second one.
+    // With interlace, the other half-line keeps the previous field.
+    fn finish_line(&mut self, ppu: &PPU, y: usize, x_range: Range<usize>) {
+        if !ppu.interlace() {
+            let len = FRAMEBUFFER_WIDTH * 3;
+            let row = 2 * y * len;
+            // A pixel is 2 half-pixels of 3 bytes.
+            let (start, end) = (row + x_range.start * 6, row + x_range.end * 6);
+            self.framebuffer.copy_within(start..end, start + len);
+        }
+    }
+
+    // True if CGADSUB enables color math on the layer of `px`.
+    // Sprites also need palettes 4-7.
+    fn math_enabled(cgadsub: u8, px: LinePixel) -> bool {
+        match px.layer {
+            Layer::Obj => (cgadsub & 0x10 != 0) && px.obj_math,
+            l => cgadsub & (1 << l.math_bit()) != 0,
         }
     }
 
@@ -654,18 +776,21 @@ impl Renderer {
         (r8, g8, b8)
     }
 
-    /// Writes an RGB pixel to the back buffer, ignoring the z-buffer.
+    /// Writes an RGB half-pixel to the back buffer at column `x` (0-511) and half-line `y`
+    /// (0-447), ignoring the z-buffer.
     pub fn set_pixel(&mut self, x: usize, y: usize, r: u8, g: u8, b: u8) {
-        let index = (y * SCREEN_WIDTH + x) * 3;
+        let index = (y * FRAMEBUFFER_WIDTH + x) * 3;
         self.framebuffer[index] = r;
         self.framebuffer[index + 1] = g;
         self.framebuffer[index + 2] = b;
     }
 
-    fn render_full_black(&mut self, y: usize, x_range: Range<usize>) {
-        for x in x_range {
-            self.set_pixel(x, y, 0, 0, 0);
+    fn render_full_black(&mut self, ppu: &PPU, y: usize, x_range: Range<usize>) {
+        let row = Self::half_line(ppu, y);
+        for x in 2 * x_range.start..2 * x_range.end {
+            self.set_pixel(x, row, 0, 0, 0);
         }
+        self.finish_line(ppu, y, x_range);
     }
 }
 
@@ -673,7 +798,7 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::ppu::PPU;
-    use crate::test_utils::{fb_pixel, fill_tilemap, set_color};
+    use crate::test_utils::{fb_dot, fb_half_pixel, fb_pixel, fill_tilemap, set_color};
 
     // Mode 1 z-order of low priority BG1 and BG2 tiles.
     const BG1_LOW: Priority = Priority::new(8);
@@ -756,6 +881,18 @@ mod tests {
         assert!(renderer.framebuffer.iter().all(|&b| b == 0));
     }
 
+    // Works on a 64 KB stack: the framebuffers are not built on the stack.
+    #[test]
+    fn test_new_does_not_use_the_stack() {
+        let renderer = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(Renderer::new)
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(renderer.presented.iter().all(|&b| b == 0));
+    }
+
     // ============================================================
     // set_pixel
     // ============================================================
@@ -780,12 +917,12 @@ mod tests {
         assert_eq!(renderer.framebuffer[5], 0x33);
     }
 
-    /// set_pixel at (0, 1) must write at byte offset SCREEN_WIDTH * 3.
+    /// set_pixel at (0, 1) must write at byte offset FRAMEBUFFER_WIDTH * 3.
     #[test]
     fn test_set_pixel_x0_y1_offset() {
         let mut renderer = Renderer::new();
         renderer.set_pixel(0, 1, 0xAA, 0xBB, 0xCC);
-        let idx = SCREEN_WIDTH * 3;
+        let idx = FRAMEBUFFER_WIDTH * 3;
         assert_eq!(renderer.framebuffer[idx], 0xAA);
         assert_eq!(renderer.framebuffer[idx + 1], 0xBB);
         assert_eq!(renderer.framebuffer[idx + 2], 0xCC);
@@ -797,8 +934,8 @@ mod tests {
         let mut renderer = Renderer::new();
         renderer.set_pixel(5, 3, 0xFF, 0xFF, 0xFF);
         // pixel at (4, 3) and (6, 3) must stay black
-        let left = (3 * SCREEN_WIDTH + 4) * 3;
-        let right = (3 * SCREEN_WIDTH + 6) * 3;
+        let left = (3 * FRAMEBUFFER_WIDTH + 4) * 3;
+        let right = (3 * FRAMEBUFFER_WIDTH + 6) * 3;
         assert_eq!(renderer.framebuffer[left], 0);
         assert_eq!(renderer.framebuffer[right], 0);
     }
@@ -978,7 +1115,7 @@ mod tests {
         }
         let ppu = make_ppu_with_mode(1, true, 15);
         renderer.render_scanline(&ppu, 0);
-        for x in 0..SCREEN_WIDTH {
+        for x in 0..FRAMEBUFFER_WIDTH {
             let idx = x * 3;
             assert_eq!(renderer.framebuffer[idx], 0, "R not black at x={}", x);
             assert_eq!(renderer.framebuffer[idx + 1], 0, "G not black at x={}", x);
@@ -996,6 +1133,113 @@ mod tests {
         let ppu = make_ppu_with_mode(1, true, 15);
         renderer.render_scanline(&ppu, 1); // blank scanline 1, scanline 0 must be untouched
         assert_eq!(renderer.framebuffer[0], 0xFF);
+    }
+
+    // ============================================================
+    // Half-pixels
+    // ============================================================
+
+    // Outside hires, a pixel fills its 2 half-pixels: columns 2x and 2x + 1.
+    #[test]
+    fn test_pixel_fills_both_halves() {
+        let mut r = Renderer::new();
+        let mut ppu = make_ppu();
+        setup_bg1_uniform(&mut ppu, 0x001F);
+        ppu.write(0x212C, 0x01); // TM: BG1
+        ppu.vram.memory[0x1001] = 0x0080; // row 1 (scanline 1): only x = 0 is opaque
+        r.render_scanline(&ppu, 0);
+
+        let red = Renderer::apply_brightness(0x001F, 15);
+        assert_eq!(fb_half_pixel(&r, 0, 0), red);
+        assert_eq!(fb_half_pixel(&r, 1, 0), red);
+        assert_eq!(fb_half_pixel(&r, 2, 0), (0, 0, 0));
+        assert_eq!(fb_half_pixel(&r, 3, 0), (0, 0, 0));
+    }
+
+    // ============================================================
+    // Half-lines and interlace
+    // ============================================================
+
+    // Without interlace, a line fills its 2 half-lines: 2y and 2y + 1.
+    #[test]
+    fn test_line_fills_both_half_lines() {
+        let mut r = Renderer::new();
+        let mut ppu = make_ppu();
+        set_color(&mut ppu, 0, 0x001F); // red backdrop
+        r.render_scanline(&ppu, 3);
+
+        let red = Renderer::apply_brightness(0x001F, 15);
+        assert_eq!(fb_dot(&r, 0, 6), red);
+        assert_eq!(fb_dot(&r, 0, 7), red);
+        assert_eq!(fb_dot(&r, 0, 8), (0, 0, 0));
+    }
+
+    // With interlace, field 0 draws only the even half-line and field 1 only the odd one.
+    // The other half-line is left as it was.
+    #[test]
+    fn test_interlace_draws_one_half_line() {
+        let red = Renderer::apply_brightness(0x001F, 15);
+        for (field, drawn, kept) in [(false, 6, 7), (true, 7, 6)] {
+            let mut r = Renderer::new();
+            r.framebuffer.fill(0xFF);
+            let mut ppu = make_ppu();
+            set_color(&mut ppu, 0, 0x001F);
+            ppu.write(0x2133, 0x01); // SETINI: interlace
+            ppu.frame = field as u64;
+            r.render_scanline(&ppu, 3);
+
+            assert_eq!(fb_dot(&r, 0, drawn), red, "field {field}");
+            assert_eq!(fb_dot(&r, 0, kept), (0xFF, 0xFF, 0xFF), "field {field}");
+        }
+    }
+
+    // Force blank with interlace only blanks the half-line of the current field.
+    #[test]
+    fn test_interlace_force_blank_one_half_line() {
+        let mut r = Renderer::new();
+        r.framebuffer.fill(0xFF);
+        let mut ppu = make_ppu_with_mode(1, true, 15);
+        ppu.write(0x2133, 0x01); // SETINI: interlace
+        ppu.frame = 1;
+        r.render_scanline(&ppu, 0);
+
+        assert_eq!(fb_dot(&r, 0, 0), (0xFF, 0xFF, 0xFF));
+        assert_eq!(fb_dot(&r, 0, 1), (0, 0, 0));
+    }
+
+    // After a swap, the back buffer starts as a copy of the presented frame.
+    #[test]
+    fn test_swap_copies_presented_frame() {
+        let mut r = Renderer::new();
+        r.framebuffer.fill(0x42);
+        r.swap_buffers();
+
+        assert!(r.presented.iter().all(|&b| b == 0x42));
+        assert!(r.framebuffer.iter().all(|&b| b == 0x42));
+    }
+
+    // Two interlaced frames are woven: field 0 on the even half-lines, field 1 on the odd ones.
+    #[test]
+    fn test_interlace_fields_weave() {
+        let mut r = Renderer::new();
+        let mut ppu = make_ppu();
+        ppu.write(0x2133, 0x01); // SETINI: interlace
+
+        set_color(&mut ppu, 0, 0x001F); // field 0: red
+        r.render_scanline(&ppu, 0);
+        r.swap_buffers();
+
+        ppu.frame = 1;
+        set_color(&mut ppu, 0, 0x7C00); // field 1: blue
+        r.render_scanline(&ppu, 0);
+        r.swap_buffers();
+
+        let at = |row: usize| {
+            let i = row * FRAMEBUFFER_WIDTH * 3;
+            (r.presented[i], r.presented[i + 1], r.presented[i + 2])
+        };
+        assert_eq!(at(0), Renderer::apply_brightness(0x001F, 15));
+        assert_eq!(at(1), Renderer::apply_brightness(0x7C00, 15));
     }
 
     // ============================================================
