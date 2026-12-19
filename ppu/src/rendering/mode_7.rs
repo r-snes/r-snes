@@ -158,7 +158,7 @@ impl Renderer {
 mod tests {
     use crate::ppu::PPU;
     use crate::rendering::renderer::Renderer;
-    use crate::test_utils::{fb_pixel, set_color, setup_sprite_at_origin};
+    use crate::test_utils::{blue, fb_pixel, red, render, set_color, setup_sprite_at_origin};
 
     // ============================================================
     // Helpers
@@ -205,20 +205,6 @@ mod tests {
         set_map_tile(ppu, 1, 0, 1);
         set_color(ppu, 1, 0x001F);
         set_color(ppu, 2, 0x7C00);
-    }
-
-    fn red() -> (u8, u8, u8) {
-        Renderer::apply_brightness(0x001F, 15)
-    }
-
-    fn blue() -> (u8, u8, u8) {
-        Renderer::apply_brightness(0x7C00, 15)
-    }
-
-    fn render(ppu: &PPU, y: usize) -> Renderer {
-        let mut r = Renderer::new();
-        r.render_scanline(ppu, y);
-        r
     }
 
     // ============================================================

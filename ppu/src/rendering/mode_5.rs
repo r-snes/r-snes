@@ -63,10 +63,9 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use crate::ppu::PPU;
-    use crate::rendering::renderer::Renderer;
     use crate::test_utils::{
-        fb_half_line_pixel, fb_half_pixel, fb_pixel, fill_tilemap, set_color,
-        setup_sprite_at_origin,
+        blue, enable, fb_half_line_pixel, fb_half_pixel, fb_pixel, fill_tilemap, green, red,
+        render, rgb, set_color, setup_sprite_at_origin, write_scroll,
     };
 
     // ============================================================
@@ -88,12 +87,6 @@ mod tests {
         ppu.write(0x2108, 0x08); // BG2SC: tilemap 0x0800
         ppu.write(0x210B, 0x32); // BG12NBA: BG1 CHR 0x2000, BG2 CHR 0x3000
         ppu
-    }
-
-    // Enables the layers `mask` on both the main (TM) and sub (TS) screens.
-    fn enable(ppu: &mut PPU, mask: u8) {
-        ppu.write(0x212C, mask);
-        ppu.write(0x212D, mask);
     }
 
     // BG1 tiles 0 and 1 (4bpp): tile 0 full of color 1 (red), tile 1 full of color 2 (blue).
@@ -123,28 +116,6 @@ mod tests {
         set_color(ppu, 5, 0x7C00);
     }
 
-    fn red() -> (u8, u8, u8) {
-        Renderer::apply_brightness(0x001F, 15)
-    }
-
-    fn blue() -> (u8, u8, u8) {
-        Renderer::apply_brightness(0x7C00, 15)
-    }
-
-    fn green() -> (u8, u8, u8) {
-        Renderer::apply_brightness(0x03E0, 15)
-    }
-
-    fn render(ppu: &PPU) -> Renderer {
-        render_row(ppu, 0)
-    }
-
-    fn render_row(ppu: &PPU, y: usize) -> Renderer {
-        let mut r = Renderer::new();
-        r.render_scanline(ppu, y);
-        r
-    }
-
     // ============================================================
     // Layers
     // ============================================================
@@ -161,7 +132,7 @@ mod tests {
         }
         set_color(&mut ppu, 17, 0x001F);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), red());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), red());
     }
 
     // BG2 is 2bpp: palette 1, color 1 reads CGRAM 1 * 4 + 1 = 5.
@@ -171,7 +142,7 @@ mod tests {
         enable(&mut ppu, 0x02);
         setup_bg1_bg2(&mut ppu, 0x0000, 0x0400);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), blue());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), blue());
     }
 
     // BG3 is not drawn: enabling it draws nothing.
@@ -185,7 +156,7 @@ mod tests {
         }
         set_color(&mut ppu, 1, 0x001F);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), (0, 0, 0));
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), (0, 0, 0));
     }
 
     // No offset-per-tile: BG3 entries do not move BG1.
@@ -197,7 +168,7 @@ mod tests {
         ppu.write(0x2109, 0x0C); // BG3SC: tilemap 0x0C00
         fill_tilemap(&mut ppu, 0x0C00, 0x2000 | 8); // horizontal value 8 for BG1
 
-        assert_eq!(fb_pixel(&render(&ppu), 8, 0), red());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 8, 0), red());
     }
 
     // ============================================================
@@ -213,7 +184,7 @@ mod tests {
         setup_bg1_tiles(&mut ppu, 0x0000);
         ppu.vram.memory[BG1_CHR + 1] = 0x00AA; // BG x 0, 2, 4, 6 opaque
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_half_pixel(&r, 0, 0), red());
         assert_eq!(fb_half_pixel(&r, 1, 0), (0, 0, 0));
         assert_eq!(fb_half_pixel(&r, 2, 0), red());
@@ -233,7 +204,7 @@ mod tests {
             ppu.write(0x212D, ts);
             setup_bg1_tiles(&mut ppu, 0x0000);
 
-            let r = render(&ppu);
+            let r = render(&ppu, 0);
             assert_eq!(fb_half_pixel(&r, 0, 0), left, "TM {tm:#04X} TS {ts:#04X}");
             assert_eq!(fb_half_pixel(&r, 1, 0), right, "TM {tm:#04X} TS {ts:#04X}");
         }
@@ -246,7 +217,7 @@ mod tests {
         set_color(&mut ppu, 0, 0x03E0);
         ppu.write(0x2132, 0x3F); // COLDATA: red 31 (would be visible if used)
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_half_pixel(&r, 0, 0), green());
         assert_eq!(fb_half_pixel(&r, 1, 0), green());
     }
@@ -264,7 +235,7 @@ mod tests {
         setup_bg1_tiles(&mut ppu, 0x0000);
         ppu.vram.memory[BG1_MAP + 1] = 0x0001; // entry 1: CHR 1 then CHR 2 (empty)
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_pixel(&r, 3, 0), red());
         assert_eq!(fb_pixel(&r, 4, 0), blue());
         assert_eq!(fb_pixel(&r, 8, 0), blue());
@@ -282,8 +253,8 @@ mod tests {
         }
 
         // Framebuffer row 7 is scanline 8.
-        assert_eq!(fb_pixel(&render_row(&ppu, 6), 0, 6), red());
-        assert_eq!(fb_pixel(&render_row(&ppu, 7), 0, 7), blue());
+        assert_eq!(fb_pixel(&render(&ppu, 6), 0, 6), red());
+        assert_eq!(fb_pixel(&render(&ppu, 7), 0, 7), blue());
     }
 
     // 16x16 tiles keep their size: rows 8-15 read CHR tile + 16.
@@ -298,8 +269,8 @@ mod tests {
         }
 
         // Scanline 8 is row 8 of the tile.
-        assert_eq!(fb_pixel(&render_row(&ppu, 6), 0, 6), red());
-        assert_eq!(fb_pixel(&render_row(&ppu, 7), 0, 7), blue());
+        assert_eq!(fb_pixel(&render(&ppu, 6), 0, 6), red());
+        assert_eq!(fb_pixel(&render(&ppu, 7), 0, 7), blue());
     }
 
     // Horizontal flip mirrors the 16 half-pixels: CHR tile 1 comes first.
@@ -309,7 +280,7 @@ mod tests {
         enable(&mut ppu, 0x01);
         setup_bg1_tiles(&mut ppu, 0x4000); // tile 0, flip X
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), blue());
         assert_eq!(fb_pixel(&r, 4, 0), red());
     }
@@ -321,14 +292,13 @@ mod tests {
     // HOFS counts full pixels: HOFS 2 scrolls by 4 half-pixels, HOFS 4 by a whole CHR tile.
     #[test]
     fn test_mode5_hofs_full_pixels() {
-        for (hofs, x0, x2) in [(2u8, red(), blue()), (4, blue(), blue())] {
+        for (hofs, x0, x2) in [(2u16, red(), blue()), (4, blue(), blue())] {
             let mut ppu = make_ppu_mode5();
             enable(&mut ppu, 0x01);
             setup_bg1_tiles(&mut ppu, 0x0000);
-            ppu.write(0x210D, hofs);
-            ppu.write(0x210D, 0x00);
+            write_scroll(&mut ppu, 0x210D, hofs);
 
-            let r = render(&ppu);
+            let r = render(&ppu, 0);
             assert_eq!(fb_pixel(&r, 0, 0), x0, "HOFS {hofs}");
             assert_eq!(fb_pixel(&r, 2, 0), x2, "HOFS {hofs}");
         }
@@ -341,10 +311,9 @@ mod tests {
         enable(&mut ppu, 0x01);
         setup_bg1_tiles(&mut ppu, 0x0000);
         ppu.vram.memory[BG1_MAP + 16] = 0x0001; // tile column 16: screen x 128
-        ppu.write(0x210D, 0x00);
-        ppu.write(0x210D, 0x01); // HOFS 256
+        write_scroll(&mut ppu, 0x210D, 256);
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), red());
         assert_eq!(fb_pixel(&r, 128, 0), blue());
     }
@@ -372,10 +341,10 @@ mod tests {
     #[test]
     fn test_mode5_interlace_doubles_lines() {
         let mut ppu = make_ppu_interlace(false);
-        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 3), 0, 6), blue());
+        assert_eq!(fb_half_line_pixel(&render(&ppu, 3), 0, 6), blue());
 
         ppu.write(0x2133, 0x00); // no interlace: BG y 4
-        assert_eq!(fb_pixel(&render_row(&ppu, 3), 0, 3), red());
+        assert_eq!(fb_pixel(&render(&ppu, 3), 0, 3), red());
     }
 
     // Field 0 shows the even half-lines, field 1 the odd ones: scanline 1 reads BG y 2 or 3.
@@ -386,7 +355,7 @@ mod tests {
             ppu.vram.memory[BG1_CHR + 2] = 0x0000; // BG y 2 transparent
 
             let expected = if field { red() } else { (0, 0, 0) };
-            let r = render(&ppu);
+            let r = render(&ppu, 0);
             assert_eq!(
                 fb_half_line_pixel(&r, 0, field as usize),
                 expected,
@@ -399,10 +368,9 @@ mod tests {
     #[test]
     fn test_mode5_interlace_vofs_half_lines() {
         let mut ppu = make_ppu_interlace(false);
-        ppu.write(0x210E, 0x06);
-        ppu.write(0x210E, 0x00);
+        write_scroll(&mut ppu, 0x210E, 6);
 
-        assert_eq!(fb_half_line_pixel(&render(&ppu), 0, 0), blue());
+        assert_eq!(fb_half_line_pixel(&render(&ppu, 0), 0, 0), blue());
     }
 
     // A 32x32 map of 16x8 tiles is 256 half-lines tall: scanline 128 (BG y 256) wraps to row 0.
@@ -414,8 +382,8 @@ mod tests {
         }
 
         // Scanline 127 reads BG y 254 (last row), scanline 128 reads BG y 0.
-        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 126), 0, 252), blue());
-        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 127), 0, 254), red());
+        assert_eq!(fb_half_line_pixel(&render(&ppu, 126), 0, 252), blue());
+        assert_eq!(fb_half_line_pixel(&render(&ppu, 127), 0, 254), red());
     }
 
     // Interlace does not change BG y outside BG hires.
@@ -429,7 +397,7 @@ mod tests {
 
         // Scanline 4: BG y 4, still tile 0 row 4.
         ppu.vram.memory[BG1_CHR + 4] = 0x0000;
-        assert_eq!(fb_half_line_pixel(&render_row(&ppu, 3), 0, 6), (0, 0, 0));
+        assert_eq!(fb_half_line_pixel(&render(&ppu, 3), 0, 6), (0, 0, 0));
     }
 
     // ============================================================
@@ -446,7 +414,7 @@ mod tests {
             ppu.write(0x212D, ts);
             setup_sprite_at_origin(&mut ppu, 0x00, 0, 0x03E0);
 
-            let r = render(&ppu);
+            let r = render(&ppu, 0);
             assert_eq!(fb_half_pixel(&r, 0, 0), left, "TS {ts:#04X}");
             assert_eq!(fb_half_pixel(&r, 1, 0), green(), "TS {ts:#04X}");
         }
@@ -464,7 +432,7 @@ mod tests {
         ppu.write(0x212E, 0x01); // TMW: BG1
         ppu.write(0x212F, 0x01); // TSW: BG1
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), (0, 0, 0));
         assert_eq!(fb_pixel(&r, 1, 0), red());
     }
@@ -489,10 +457,10 @@ mod tests {
     #[test]
     fn test_mode5_mosaic_1x1() {
         // BG x 0, 2, 4, 6 opaque: without mosaic the right half-pixels are transparent.
-        let r = render(&make_ppu_mosaic(0x00AA, 0x00));
+        let r = render(&make_ppu_mosaic(0x00AA, 0x00), 0);
         assert_eq!(fb_half_pixel(&r, 1, 0), (0, 0, 0));
 
-        let r = render(&make_ppu_mosaic(0x00AA, 0x01));
+        let r = render(&make_ppu_mosaic(0x00AA, 0x01), 0);
         assert_eq!(fb_pixel(&r, 0, 0), red());
         assert_eq!(fb_pixel(&r, 1, 0), red());
     }
@@ -502,7 +470,7 @@ mod tests {
     #[test]
     fn test_mode5_mosaic_block_full_pixels() {
         // Only BG x 0 and 1 opaque.
-        let r = render(&make_ppu_mosaic(0x00C0, 0x11));
+        let r = render(&make_ppu_mosaic(0x00C0, 0x11), 0);
         assert_eq!(fb_pixel(&r, 0, 0), red());
         assert_eq!(fb_pixel(&r, 1, 0), red());
         assert_eq!(fb_pixel(&r, 2, 0), (0, 0, 0));
@@ -511,10 +479,6 @@ mod tests {
     // ============================================================
     // Color math
     // ============================================================
-
-    fn rgb(color: u16) -> (u8, u8, u8) {
-        Renderer::apply_brightness(color, 15)
-    }
 
     // The fixed color is added to both half-pixels: R 16 + G 31.
     #[test]
@@ -526,7 +490,7 @@ mod tests {
         ppu.write(0x2132, 0x5F); // COLDATA: green 31
         ppu.write(0x2131, 0x01); // CGADSUB: add, BG1
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), rgb(0x03F0));
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), rgb(0x03F0));
     }
 
     // Half math applies with the fixed color: (16 + 14) / 2 = 15.
@@ -539,7 +503,7 @@ mod tests {
         ppu.write(0x2132, 0x2E); // COLDATA: red 14
         ppu.write(0x2131, 0x41); // CGADSUB: add, half, BG1
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), rgb(0x000F));
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), rgb(0x000F));
     }
 
     // No main + sub math: with CGWSEL bit 1, the main screen still uses the fixed color (0), not the sub screen pixel.
@@ -552,7 +516,7 @@ mod tests {
         ppu.write(0x2130, 0x02); // CGWSEL: math with the sub screen
         ppu.write(0x2131, 0x03); // CGADSUB: add, BG1 and BG2
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_half_pixel(&r, 0, 0), blue());
         assert_eq!(fb_half_pixel(&r, 1, 0), red());
     }
@@ -567,7 +531,7 @@ mod tests {
         ppu.write(0x2132, 0x5F); // COLDATA: green 31
         ppu.write(0x2131, 0x02); // CGADSUB: add, BG2 only
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_half_pixel(&r, 0, 0), rgb(0x7FE0));
         assert_eq!(fb_half_pixel(&r, 1, 0), red());
     }
@@ -580,7 +544,7 @@ mod tests {
         setup_bg1_tiles(&mut ppu, 0x0000);
         ppu.write(0x2130, 0xC0); // CGWSEL: clip main to black everywhere
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_half_pixel(&r, 0, 0), red());
         assert_eq!(fb_half_pixel(&r, 1, 0), (0, 0, 0));
     }
@@ -608,7 +572,7 @@ mod tests {
             setup_sprite_at_origin(&mut ppu, 0x00, prio, 0x03E0);
 
             assert_eq!(
-                fb_pixel(&render(&ppu), 0, 0),
+                fb_pixel(&render(&ppu, 0), 0, 0),
                 expected,
                 "layers {layers:#04X}, BG1 {bg1_entry:#06X}, BG2 {bg2_entry:#06X}, OBJ{prio}"
             );
@@ -624,7 +588,7 @@ mod tests {
             setup_bg1_bg2(&mut ppu, 0x0000, bg2_entry);
 
             assert_eq!(
-                fb_pixel(&render(&ppu), 0, 0),
+                fb_pixel(&render(&ppu, 0), 0, 0),
                 expected,
                 "BG2 {bg2_entry:#06X}"
             );

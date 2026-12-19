@@ -61,7 +61,10 @@ impl Renderer {
 mod tests {
     use crate::ppu::PPU;
     use crate::rendering::renderer::Renderer;
-    use crate::test_utils::{fb_pixel, fill_tilemap, set_color, setup_sprite_at_origin};
+    use crate::test_utils::{
+        blue, fb_pixel, fill_tilemap, red, render, set_color, set_tilemap_entry,
+        setup_sprite_at_origin,
+    };
 
     // ============================================================
     // Helpers
@@ -97,20 +100,6 @@ mod tests {
         set_color(ppu, 5, 0x7C00);
     }
 
-    fn red() -> (u8, u8, u8) {
-        Renderer::apply_brightness(0x001F, 15)
-    }
-
-    fn blue() -> (u8, u8, u8) {
-        Renderer::apply_brightness(0x7C00, 15)
-    }
-
-    fn render(ppu: &PPU) -> Renderer {
-        let mut r = Renderer::new();
-        r.render_scanline(ppu, 0);
-        r
-    }
-
     // ============================================================
     // BG1: 8bpp
     // ============================================================
@@ -127,7 +116,7 @@ mod tests {
         }
         set_color(&mut ppu, 129, 0x001F);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), red());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), red());
     }
 
     // An 8bpp tile is 32 words: tile 1 starts at CHR + 32.
@@ -141,7 +130,7 @@ mod tests {
         }
         set_color(&mut ppu, 1, 0x001F);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), red());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), red());
     }
 
     // Index 0x07 gives R = 28, and palette 1 adds the next bit of R (30).
@@ -157,7 +146,7 @@ mod tests {
         }
 
         assert_eq!(
-            fb_pixel(&render(&ppu), 0, 0),
+            fb_pixel(&render(&ppu, 0), 0, 0),
             Renderer::apply_brightness(30, 15)
         );
     }
@@ -173,7 +162,7 @@ mod tests {
         ppu.write(0x212C, 0x02); // TM: BG2
         setup_bg1_bg2(&mut ppu, 0x0000, 0x0400);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), blue());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), blue());
     }
 
     // A 2bpp tile is 8 words: tile 1 starts at CHR + 8.
@@ -187,7 +176,7 @@ mod tests {
         }
         set_color(&mut ppu, 1, 0x7C00);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), blue());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), blue());
     }
 
     // Direct color only works on 8bpp layers: BG2 still reads CGRAM.
@@ -198,7 +187,7 @@ mod tests {
         ppu.write(0x2130, 0x01); // CGWSEL: direct color
         setup_bg1_bg2(&mut ppu, 0x0000, 0x0400);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), blue());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), blue());
     }
 
     // BG3 is not drawn: enabling it in TM draws nothing.
@@ -212,7 +201,7 @@ mod tests {
         }
         set_color(&mut ppu, 1, 0x001F);
 
-        assert_eq!(fb_pixel(&render(&ppu), 0, 0), (0, 0, 0));
+        assert_eq!(fb_pixel(&render(&ppu, 0), 0, 0), (0, 0, 0));
     }
 
     // ============================================================
@@ -242,7 +231,7 @@ mod tests {
             setup_sprite_at_origin(&mut ppu, 0x00, prio, 0x03E0);
 
             assert_eq!(
-                fb_pixel(&render(&ppu), 0, 0),
+                fb_pixel(&render(&ppu, 0), 0, 0),
                 expected,
                 "TM {tm:#04X}, BG1 {bg1_entry:#06X}, BG2 {bg2_entry:#06X}, OBJ{prio}"
             );
@@ -259,7 +248,7 @@ mod tests {
             setup_bg1_bg2(&mut ppu, 0x0000, bg2_entry);
 
             assert_eq!(
-                fb_pixel(&render(&ppu), 0, 0),
+                fb_pixel(&render(&ppu, 0), 0, 0),
                 expected,
                 "BG2 {bg2_entry:#06X}"
             );
@@ -292,17 +281,13 @@ mod tests {
         ppu
     }
 
-    fn set_bg3_entry(ppu: &mut PPU, col: usize, row: usize, entry: u16) {
-        ppu.vram.memory[BG3_MAP + row * 32 + col] = entry;
-    }
-
     // Bit 15 clear: horizontal value. Screen x 8 gets HOFS 24 and shows BG x 32.
     #[test]
     fn test_opt_horizontal() {
         let mut ppu = make_ppu_opt();
-        set_bg3_entry(&mut ppu, 0, 0, 0x2000 | 24);
+        set_tilemap_entry(&mut ppu, BG3_MAP, 0, 0, 0x2000 | 24);
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), red());
         assert_eq!(fb_pixel(&r, 8, 0), blue());
     }
@@ -311,9 +296,9 @@ mod tests {
     #[test]
     fn test_opt_vertical() {
         let mut ppu = make_ppu_opt();
-        set_bg3_entry(&mut ppu, 0, 0, 0x8000 | 0x2000 | 8);
+        set_tilemap_entry(&mut ppu, BG3_MAP, 0, 0, 0x8000 | 0x2000 | 8);
 
-        let r = render(&ppu);
+        let r = render(&ppu, 0);
         assert_eq!(fb_pixel(&r, 0, 0), red());
         assert_eq!(fb_pixel(&r, 8, 0), blue());
     }
@@ -322,17 +307,17 @@ mod tests {
     #[test]
     fn test_opt_one_direction_per_entry() {
         let mut ppu = make_ppu_opt();
-        set_bg3_entry(&mut ppu, 0, 0, 0x8000 | 0x2000 | 24);
+        set_tilemap_entry(&mut ppu, BG3_MAP, 0, 0, 0x8000 | 0x2000 | 24);
 
-        assert_eq!(fb_pixel(&render(&ppu), 8, 0), red());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 8, 0), red());
     }
 
     // Only one row is read: a vertical value on row 1 is ignored.
     #[test]
     fn test_opt_reads_one_row() {
         let mut ppu = make_ppu_opt();
-        set_bg3_entry(&mut ppu, 0, 1, 0x2000 | 8);
+        set_tilemap_entry(&mut ppu, BG3_MAP, 0, 1, 0x2000 | 8);
 
-        assert_eq!(fb_pixel(&render(&ppu), 8, 0), red());
+        assert_eq!(fb_pixel(&render(&ppu, 0), 8, 0), red());
     }
 }

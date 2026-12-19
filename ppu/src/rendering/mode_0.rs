@@ -67,7 +67,7 @@ mod tests {
     use super::*;
     use crate::constants::SCREEN_WIDTH;
     use crate::ppu::PPU;
-    use crate::test_utils::{fb_pixel, set_color, setup_sprite_at_origin};
+    use crate::test_utils::{fb_pixel, set_color, setup_sprite_at_origin, write_scroll};
 
     // ============================================================
     // Helpers
@@ -197,8 +197,7 @@ mod tests {
             for ppu in [&mut ppu_n, &mut ppu_f] {
                 set_cgram_white(ppu, 1);
                 // VOFS = -1 so framebuffer row 0 shows BG row 0
-                ppu.write(0x210E, 0xFF);
-                ppu.write(0x210E, 0x03);
+                write_scroll(ppu, 0x210E, 0x03FF);
             }
             ppu_n.vram.memory[CHR_BASE + 8] = 0x0080; // tile 1 CHR row 0: only x=0 set (bit 7 of plane 0)
             ppu_f.vram.memory[CHR_BASE + 8] = 0x0080;
@@ -226,8 +225,7 @@ mod tests {
             for ppu in [&mut ppu_n, &mut ppu_f] {
                 set_cgram_white(ppu, 1);
                 // VOFS = -1 so framebuffer row 0 shows BG row 0
-                ppu.write(0x210E, 0xFF);
-                ppu.write(0x210E, 0x03);
+                write_scroll(ppu, 0x210E, 0x03FF);
             }
             ppu_n.vram.memory[CHR_BASE + 8] = 0x00FF; // tile 1 CHR row 0: all pixels set
             ppu_f.vram.memory[CHR_BASE + 8] = 0x00FF;
@@ -268,8 +266,7 @@ mod tests {
         }
 
         // Scroll by 8 -> column 1 appears at screen x=0
-        ppu.write(0x210D, 0x08);
-        ppu.write(0x210D, 0x00);
+        write_scroll(&mut ppu, 0x210D, 8);
 
         renderer.render_scanline(&ppu, 0);
 
