@@ -357,6 +357,10 @@ impl Gui {
             SettingsAction::Save => self.state.save_settings(),
             SettingsAction::ReloadConfig => self.state.reload_config(),
             SettingsAction::OpenConfigFile => self.open_config_file(),
+            SettingsAction::OpenConfigFolder => self.open_config_folder(),
+            SettingsAction::OpenWebsite => {
+                self.unwrap_result(opener::open(env!("CARGO_PKG_HOMEPAGE")));
+            }
             SettingsAction::CreateConfigFile => self.create_config_file(),
         }
     }
@@ -500,8 +504,7 @@ impl Gui {
             Command::ReloadConfig => self.state.reload_config(),
             Command::ToggleSettings if self.state.settings.is_some() => self.state.settings = None,
             Command::ToggleSettings => {
-                self.state.settings =
-                    Some(SettingsPage::new(self.state.config_load.config.clone()));
+                self.state.settings = Some(SettingsPage::open(&self.state.config_load));
             }
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => self.load_plugin_dialog(),
@@ -875,6 +878,13 @@ impl Gui {
     fn open_config_file(&mut self) {
         match &self.state.config_load.path {
             Some(path) => self.unwrap_result(opener::open(path)),
+            None => self.pass_error(Box::new(config::ConfigLoadError::NoConfigPath)),
+        }
+    }
+
+    fn open_config_folder(&mut self) {
+        match self.state.config_load.path.as_deref().and_then(Path::parent) {
+            Some(folder) => self.unwrap_result(opener::open(folder)),
             None => self.pass_error(Box::new(config::ConfigLoadError::NoConfigPath)),
         }
     }
