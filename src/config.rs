@@ -1,5 +1,6 @@
 pub mod input;
 
+use common::atomic_write::write_atomic;
 use enumset::{EnumSet, EnumSetType, enum_set};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -183,7 +184,7 @@ pub fn write_config(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(io_error)?;
     }
-    std::fs::write(path, contents).map_err(io_error)
+    write_atomic(path, contents.as_bytes()).map_err(io_error)
 }
 
 #[cfg(test)]
