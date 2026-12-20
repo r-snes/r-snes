@@ -6,8 +6,8 @@ use sdl2::keyboard::Keycode as SdlKeycode;
 use super::SnesButton;
 use super::command::Command;
 use super::input::{STICK_DEADZONE, held_modifiers, is_modifier_key};
-use crate::config::RSnesConfig;
 use crate::config::input::{InputBinding, Player, PlayerInput};
+use crate::config::{LoadedConfig, RSnesConfig};
 
 /// A section of the settings page, picked in its top bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -16,14 +16,16 @@ pub enum SettingsTab {
     General,
     Input,
     Hotkeys,
+    About,
 }
 
 impl SettingsTab {
     /// Every tab, in the order of the top bar.
-    pub const ALL: [SettingsTab; 3] = [
+    pub const ALL: [SettingsTab; 4] = [
         SettingsTab::General,
         SettingsTab::Input,
         SettingsTab::Hotkeys,
+        SettingsTab::About,
     ];
 
     pub fn label(self) -> &'static str {
@@ -31,6 +33,7 @@ impl SettingsTab {
             SettingsTab::General => "General",
             SettingsTab::Input => "Input",
             SettingsTab::Hotkeys => "Hotkeys",
+            SettingsTab::About => "About",
         }
     }
 }
@@ -223,6 +226,10 @@ pub enum SettingsAction {
     ReloadConfig,
     /// Open the config file in the app that edits it.
     OpenConfigFile,
+    /// Open the folder of the config file with the file manager.
+    OpenConfigFolder,
+    /// Open the website of R-SNES in the browser.
+    OpenWebsite,
     /// Create the config file with every default setting written out.
     CreateConfigFile,
 }
@@ -252,6 +259,15 @@ impl SettingsPage {
             listening: None,
             action: None,
         }
+    }
+
+    /// The page as it opens on `file`
+    pub fn open(file: &LoadedConfig) -> Self {
+        let mut page = Self::new(file.config.clone());
+        if file.problem().is_some() {
+            page.tab = SettingsTab::About;
+        }
+        page
     }
 
     /// Whether the draft differs from the saved configuration.
@@ -285,6 +301,7 @@ impl SettingsPage {
                 *config.input.player_mut(self.player) = player;
             }
             SettingsTab::Hotkeys => config.hotkeys = defaults.hotkeys,
+            SettingsTab::About => {}
         }
         config
     }
@@ -352,6 +369,7 @@ mod tests {
     use sdl2::keyboard::Mod as SdlMod;
     use sdl2::mouse::MouseButton as SdlMouseButton;
 
+    use crate::config::ConfigLoadError;
     use crate::config::input::Modifier;
 
     const P1_A: BindTarget = BindTarget::Button {
@@ -689,5 +707,38 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn loaded_with(error: ConfigLoadError) -> LoadedConfig {
+        LoadedConfig {
+            path: Some("r-snes_config.toml".into()),
+            error: Some(error),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_the_page_opens_on_about_when_the_config_file_is_broken() {
+        let error = toml::de::from_str::<RSnesConfig>("nope").unwrap_err();
+        let broken = loaded_with(ConfigLoadError::TomlError(
+            error,
+            "r-snes_config.toml".into(),
+        ));
+        assert_eq!(SettingsPage::open(&broken).tab, SettingsTab::About);
+
+        let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let missing = loaded_with(ConfigLoadError::IoError(
+            not_found,
+            "r-snes_config.toml".into(),
+        ));
+        assert_eq!(SettingsPage::open(&missing).tab, SettingsTab::General);
+    }
+
+    #[test]
+    fn test_the_about_tab_has_nothing_to_reset() {
+        let mut page = SettingsPage::new(RSnesConfig::default());
+        page.draft.general.pause_when.clear();
+        page.select_tab(SettingsTab::About);
+        assert!(!page.can_reset_tab());
     }
 }
