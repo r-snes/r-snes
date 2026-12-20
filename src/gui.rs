@@ -660,8 +660,10 @@ impl Gui {
             for cmd in hotkeys {
                 // Escape closes the open overlays first, before closing the
                 // ROM or quitting.
-                let closed_menu =
-                    cmd == Command::CloseRom && (self.popup_open() || self.state.close_all());
+                let closed_menu = cmd == Command::CloseRom
+                    && (self.popup_open()
+                        || self.state.cancel_overwrite()
+                        || self.state.close_all());
                 if !closed_menu {
                     commands.push(cmd);
                 }

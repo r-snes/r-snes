@@ -247,6 +247,8 @@ pub struct SettingsPage {
     pub listening: Option<Listening>,
     /// What the user asked for this frame.
     pub action: Option<SettingsAction>,
+    /// Whether Save waits for an answer to overwrite a file that couldn't be loaded.
+    pub confirming_overwrite: bool,
 }
 
 impl SettingsPage {
@@ -258,6 +260,7 @@ impl SettingsPage {
             saved: config.clone(),
             listening: None,
             action: None,
+            confirming_overwrite: false,
         }
     }
 
@@ -281,6 +284,17 @@ impl SettingsPage {
         self.draft = config.clone();
         self.saved = config;
         self.listening = None;
+        self.confirming_overwrite = false;
+    }
+
+    /// Asks to save the draft to `file`. If `file` couldn't be loaded,
+    /// it asks first whether to overwrite it.
+    pub fn ask_save(&mut self, file: &LoadedConfig) {
+        if file.problem().is_some() {
+            self.confirming_overwrite = true;
+        } else {
+            self.action = Some(SettingsAction::Save);
+        }
     }
 
     /// Throws away the unsaved changes.
@@ -740,5 +754,31 @@ mod tests {
         page.draft.general.pause_when.clear();
         page.select_tab(SettingsTab::About);
         assert!(!page.can_reset_tab());
+    }
+
+    #[test]
+    fn test_saving_over_a_broken_file_asks_first() {
+        let error = toml::de::from_str::<RSnesConfig>("nope").unwrap_err();
+        let broken = loaded_with(ConfigLoadError::TomlError(
+            error,
+            "r-snes_config.toml".into(),
+        ));
+        let mut page = SettingsPage::open(&broken);
+        page.ask_save(&broken);
+        assert!(page.confirming_overwrite);
+        assert_eq!(page.action, None);
+    }
+
+    #[test]
+    fn test_saving_over_a_missing_file_doesnt_ask() {
+        let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let missing = loaded_with(ConfigLoadError::IoError(
+            not_found,
+            "r-snes_config.toml".into(),
+        ));
+        let mut page = SettingsPage::open(&missing);
+        page.ask_save(&missing);
+        assert!(!page.confirming_overwrite);
+        assert_eq!(page.action, Some(SettingsAction::Save));
     }
 }

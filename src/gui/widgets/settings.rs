@@ -33,7 +33,7 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage, config: &Loaded
         let footer = egui::Panel::bottom("settings_footer")
             .frame(egui::Frame::new().inner_margin(above_footer))
             .show_separator_line(false)
-            .show(ui, |ui| footer(ui, page))
+            .show(ui, |ui| footer(ui, page, config))
             .response;
         section_line(ui, footer.rect.x_range(), footer.rect.top());
         egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -49,6 +49,46 @@ pub fn settings_page(ui: &mut egui::Ui, page: &mut SettingsPage, config: &Loaded
             });
         });
     });
+    if page.confirming_overwrite {
+        overwrite_question(ui.ctx(), page);
+    }
+}
+
+/// The question asked before saving over a configuration file that couldn't
+/// be loaded, over the whole window: Cancel keeps the file as it is, Overwrite saves.
+fn overwrite_question(ctx: &egui::Context, page: &mut SettingsPage) {
+    let width = (ctx.content_rect().width() * 0.6).min(600.0);
+    let modal = egui::Modal::new(egui::Id::new("settings_overwrite")).show(ctx, |ui| {
+        ui.set_width(width);
+        ui.heading("Overwrite the configuration file?");
+        ui.add_space(6.0);
+        let text = "It couldn't be loaded, so the settings shown here started from the \
+            defaults settings. Saving replaces the whole file with them, and what it holds \
+            now will be lost.";
+        ui.add(egui::Label::new(text).wrap());
+        ui.add_space(12.0);
+        let mut overwrite = None;
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let warn = ui.visuals().warn_fg_color;
+                if ui.button(RichText::new("Overwrite").color(warn)).clicked() {
+                    overwrite = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    overwrite = Some(false);
+                }
+            });
+        });
+        overwrite
+    });
+    // Clicking outside or Escape cancels.
+    let overwrite = modal.inner.or(modal.should_close().then_some(false));
+    if let Some(overwrite) = overwrite {
+        page.confirming_overwrite = false;
+        if overwrite {
+            page.action = Some(SettingsAction::Save);
+        }
+    }
 }
 
 /// The line between the content and the tabs or the footer: thicker and
@@ -88,7 +128,7 @@ fn tab_bar(ui: &mut egui::Ui, page: &mut SettingsPage, config: &LoadedConfig) {
 /// The bar along the bottom: Reset to defaults for the current tab if it has
 /// settings, then whether the draft has unsaved changes, Revert and Save.
 /// Each button is greyed out when it has nothing to do.
-fn footer(ui: &mut egui::Ui, page: &mut SettingsPage) {
+fn footer(ui: &mut egui::Ui, page: &mut SettingsPage, config: &LoadedConfig) {
     let size = egui::vec2(80.0, 24.0);
     let changes = page.has_changes();
     ui.horizontal(|ui| {
@@ -107,7 +147,7 @@ fn footer(ui: &mut egui::Ui, page: &mut SettingsPage) {
                 .add_enabled(changes, egui::Button::new("Save").min_size(size))
                 .clicked()
             {
-                page.action = Some(SettingsAction::Save);
+                page.ask_save(config);
             }
             if ui
                 .add_enabled(changes, egui::Button::new("Revert").min_size(size))
@@ -832,6 +872,58 @@ mod tests {
             harness.state().0.action,
             Some(SettingsAction::OpenConfigFile)
         );
+    }
+
+    /// The about tab of a file that has an error, with an unsaved change.
+    fn broken_file_harness() -> Harness<'static, (SettingsPage, LoadedConfig)> {
+        let error = toml::de::from_str::<RSnesConfig>("nope").unwrap_err();
+        let mut harness = file_harness(failed_load(ConfigLoadError::TomlError(
+            error,
+            "r-snes_config.toml".into(),
+        )));
+        harness.state_mut().0.draft.general.pause_when.clear();
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn test_saving_over_a_broken_file_asks_before_overwriting_it() {
+        let mut harness = broken_file_harness();
+        click(&mut harness, "Save");
+        harness.get_by_label("Overwrite the configuration file?");
+        assert_eq!(harness.state().0.action, None);
+
+        click(&mut harness, "Overwrite");
+        assert_eq!(harness.state().0.action, Some(SettingsAction::Save));
+        assert!(!harness.state().0.confirming_overwrite);
+    }
+
+    #[test]
+    fn test_the_overwrite_question_widens_with_the_window() {
+        for (window, question) in [(500.0, 300.0), (800.0, 480.0), (2000.0, 600.0)] {
+            let mut harness = broken_file_harness();
+            harness.set_size(egui::vec2(window, 600.0));
+            harness.run();
+            click(&mut harness, "Save");
+            // From the left of its title to the right of its last button.
+            let left = harness
+                .get_by_label("Overwrite the configuration file?")
+                .rect()
+                .left();
+            let right = harness.get_by_label("Overwrite").rect().right();
+            let width = right - left;
+            assert!((width - question).abs() < 1.0, "{window}: {width}");
+        }
+    }
+
+    #[test]
+    fn test_cancel_keeps_the_broken_file() {
+        let mut harness = broken_file_harness();
+        click(&mut harness, "Save");
+        click(&mut harness, "Cancel");
+        assert_eq!(harness.state().0.action, None);
+        assert!(!harness.state().0.confirming_overwrite);
+        assert!(harness.query_by_label("Overwrite the configuration file?").is_none());
     }
 
     #[test]

@@ -257,6 +257,19 @@ impl GuiState {
         self.notify(message);
     }
 
+    /// Closes the question to overwrite the configuration file, if asked,
+    /// leaving the settings page open. Escape does it before closing the
+    /// overlays.
+    pub fn cancel_overwrite(&mut self) -> bool {
+        match &mut self.settings {
+            Some(page) if page.confirming_overwrite => {
+                page.confirming_overwrite = false;
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn any_open(&self) -> bool {
         [
             self.show_rom_info,
@@ -448,6 +461,20 @@ mod tests {
             error: Some(ConfigLoadError::IoError(error, path.into())),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn test_escape_closes_the_overwrite_question_first() {
+        let mut state = GuiState::new(LoadedConfig::default());
+        assert!(!state.cancel_overwrite(), "no settings page");
+
+        let mut page = SettingsPage::new(RSnesConfig::default());
+        page.confirming_overwrite = true;
+        state.settings = Some(page);
+        assert!(state.cancel_overwrite());
+        let page = state.settings.as_ref().expect("the page stays open");
+        assert!(!page.confirming_overwrite);
+        assert!(!state.cancel_overwrite(), "nothing left to cancel");
     }
 
     #[test]
