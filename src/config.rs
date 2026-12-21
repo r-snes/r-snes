@@ -88,8 +88,6 @@ pub enum GuiContext {
     ErrorPopup,
     RomInfo,
     SaveState,
-    /// Called config_info before the settings page replaced the config window.
-    #[serde(alias = "config_info")]
     Settings,
 }
 
@@ -289,15 +287,6 @@ mod test {
     fn test_the_settings_pause_the_game_by_default() {
         let pause_when = RSnesConfig::default().general.pause_when;
         assert!(pause_when.contains(GuiContext::Settings));
-    }
-
-    #[test]
-    fn test_config_info_is_read_as_settings() {
-        let config = toml::de::from_str::<RSnesConfig>("general.pause_when = [\"config_info\"]");
-        assert_eq!(
-            config.unwrap().general.pause_when,
-            enum_set![GuiContext::Settings]
-        );
     }
 
     #[test]
