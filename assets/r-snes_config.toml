@@ -1,9 +1,8 @@
-# R-SNES 0.2.0 default configuration file
+# R-SNES configuration file, created by version 0.2.0
 #
-# As of this version, this configuration file results in exactly
-# the same configuration options as an empty file (because ommitted
-# options have a default value, and all the options are explicitly
-# assigned their default value in this file)
+# Options left out of this file keep their default value. When the file is
+# created, every option is written with its default value. The settings page
+# saves its changes here and keeps these comments.
 #
 # See https://toml.io/en/ if you want to learn to deal with TOML yourself
 # and the "Configuring" section of our wiki to learn more about config options
