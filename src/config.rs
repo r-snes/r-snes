@@ -1,4 +1,5 @@
 pub mod input;
+pub mod update;
 
 use common::atomic_write::write_atomic;
 use enumset::{EnumSet, EnumSetType, enum_set};
@@ -172,7 +173,7 @@ pub fn read_config(path: Option<impl AsRef<Path>>) -> Result<RSnesConfig, Config
     Ok(cfg)
 }
 
-/// Replaces the file at `path` with `config`, creating its folder if needed.
+/// Writes the file at `path` with `config`, creating its folder if needed.
 pub fn write_config(
     path: Option<impl AsRef<Path>>,
     config: &RSnesConfig,
@@ -180,7 +181,9 @@ pub fn write_config(
     let path = path.ok_or(ConfigSaveError::NoConfigPath)?;
     let path = path.as_ref();
     let io_error = |e| ConfigSaveError::IoError(e, path.to_path_buf());
-    let contents = toml::to_string(config).map_err(ConfigSaveError::TomlError)?;
+    let old = std::fs::read_to_string(path).ok();
+    let contents =
+        update::updated_text(old.as_deref(), config).map_err(ConfigSaveError::TomlError)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(io_error)?;
     }
