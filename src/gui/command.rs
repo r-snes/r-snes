@@ -30,8 +30,8 @@ pub enum Command {
     ChooseSaveState,
     /// Reload the configuration from the filesystem
     ReloadConfig,
-    /// Show or hide the config error window.
-    ToggleConfigErrors,
+    /// Open the settings page, or close it if it is open.
+    ToggleSettings,
     /// Pick a Lua plugin with a file dialog. Only possible with no game running,
     /// since the plugin is injected when the next ROM starts.
     #[cfg(feature = "plugins")]
@@ -54,13 +54,35 @@ impl Command {
         Command::LoadLatestState,
         Command::UndoLoadState,
         Command::ChooseSaveState,
-        Command::ToggleConfigErrors,
         Command::ReloadConfig,
+        Command::ToggleSettings,
         #[cfg(feature = "plugins")]
         Command::LoadPlugin,
         #[cfg(feature = "plugins")]
         Command::RunPluginDefault,
     ];
+
+    /// Its name in the hotkeys tab of the settings page.
+    pub fn description(self) -> &'static str {
+        match self {
+            Command::OpenRom => "Open ROM",
+            Command::CloseRom => "Close ROM / close windows",
+            Command::Quit => "Quit",
+            Command::Reset => "Reset",
+            Command::TogglePause => "Pause / resume",
+            Command::ToggleRomInfo => "ROM information",
+            Command::QuickSaveState => "Save state",
+            Command::LoadLatestState => "Load latest state",
+            Command::UndoLoadState => "Undo load",
+            Command::ChooseSaveState => "Save state window",
+            Command::ReloadConfig => "Reload configuration file",
+            Command::ToggleSettings => "Settings",
+            #[cfg(feature = "plugins")]
+            Command::LoadPlugin => "Load plugin",
+            #[cfg(feature = "plugins")]
+            Command::RunPluginDefault => "Run plugin action",
+        }
+    }
 
     /// Whether the command makes sense in the current state. The menu greys
     /// out disabled entries; the same check filters hotkeys.
@@ -77,11 +99,7 @@ impl Command {
             | Command::UndoLoadState
             | Command::ChooseSaveState => rom_loaded,
 
-            // we allow the user to open the config error box even when there's no error
-            // so that they can see the "Config file OK" message
-            Command::ToggleConfigErrors => true,
-
-            Command::ReloadConfig => true,
+            Command::ReloadConfig | Command::ToggleSettings => true,
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => !rom_loaded,
             #[cfg(feature = "plugins")]

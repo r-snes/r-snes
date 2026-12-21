@@ -7,8 +7,8 @@ use egui_sdl2::egui;
 use plugins::plugin::Plugin;
 
 use super::SlotAction;
-use crate::config::LoadedConfig;
-use crate::gui::widgets::config::ConfigUi;
+use crate::config::{LoadedConfig, write_config};
+use crate::gui::settings::SettingsPage;
 
 /// What a slot of the picker holds.
 pub enum PickerContent {
@@ -197,8 +197,11 @@ pub struct GuiState {
     /// pauses the game nor takes Escape.
     pub notification: Option<Notification>,
 
+    /// The configuration in use.
     pub config_load: LoadedConfig,
-    pub config_ui: Option<super::widgets::config::ConfigUi>,
+
+    /// The settings page.
+    pub settings: Option<SettingsPage>,
 }
 
 impl GuiState {
@@ -214,7 +217,7 @@ impl GuiState {
         self.warning_popup = None;
         self.save_state_picker = None;
         self.notification = None;
-        self.config_ui = None;
+        self.settings = None;
         #[cfg(feature = "plugins")]
         {
             self.pending_plugin = None;
@@ -224,32 +227,47 @@ impl GuiState {
 
     /// Creates a new [`GuiState`] with the result of loading a config file
     pub fn new(config_load: LoadedConfig) -> Self {
-        let mut self_ = Self::default();
-        self_.apply_config_load_result(config_load);
-
+        let mut self_ = Self {
+            config_load,
+            ..Default::default()
+        };
+        if self_.config_load.problem().is_some() {
+            self_.notify(Self::CONFIG_PROBLEM);
+        }
         self_
     }
 
-    /// Fully reload the configuration file from the filesystem, and
-    /// set the GUI state to match the result of the load
-    pub fn reload_config(&mut self) {
-        let was_error = self.config_load.error.is_some();
-        self.apply_config_load_result(self.config_load.reload());
-        let error_now = self.config_load.error.is_some();
+    /// What tells that the configuration file couldn't be loaded.
+    const CONFIG_PROBLEM: &str =
+        "The configuration file has an error, the default settings are used. See Settings.";
 
-        if was_error && error_now {
-            self.notify("Config file is still invalid".to_owned());
+    /// Reads the configuration file again and uses it.
+    pub fn reload_config(&mut self) {
+        self.config_load = self.config_load.reload();
+        if let Some(settings) = &mut self.settings {
+            settings.load(self.config_load.config.clone());
         }
-        if !was_error && !error_now {
-            self.notify("Config file reloaded".to_owned());
-        }
+        let message = match &self.config_load.error {
+            None => "Configuration file reloaded.",
+            Some(e) if e.is_missing_file() => {
+                "No configuration file yet, the default settings are used."
+            }
+            Some(_) => Self::CONFIG_PROBLEM,
+        };
+        self.notify(message);
     }
 
-    fn apply_config_load_result(&mut self, config_load: LoadedConfig) {
-        self.config_load = config_load;
-
-        // (re-)open the config UI in case there is an error loading the file
-        self.config_ui = self.config_load.error.is_some().then_some(ConfigUi::default());
+    /// Closes the question to overwrite the configuration file, if asked,
+    /// leaving the settings page open. Escape does it before closing the
+    /// overlays.
+    pub fn cancel_overwrite(&mut self) -> bool {
+        match &mut self.settings {
+            Some(page) if page.confirming_overwrite => {
+                page.confirming_overwrite = false;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn any_open(&self) -> bool {
@@ -258,11 +276,28 @@ impl GuiState {
             self.error_popup.is_some(),
             self.save_state_picker.is_some(),
             self.warning_popup.is_some(),
-            self.config_ui.is_some(),
+            self.settings.is_some(),
             #[cfg(feature = "plugins")]
             self.pending_plugin.is_some(),
         ]
         .contains(&true)
+    }
+
+    /// Puts the settings page's draft in use and writes it to the config
+    /// file. It stays in use even if the file can't be written.
+    pub fn save_settings(&mut self) {
+        let Some(settings) = &mut self.settings else {
+            return;
+        };
+        settings.saved = settings.draft.clone();
+        self.config_load.config = settings.draft.clone();
+        match write_config(self.config_load.path.as_ref(), &self.config_load.config) {
+            Ok(()) => {
+                self.config_load.error = None;
+                self.notify("Settings saved");
+            }
+            Err(e) => self.error_popup = Some(Box::new(e)),
+        }
     }
 
     pub fn notify(&mut self, msg: impl ToString) {
@@ -273,10 +308,22 @@ impl GuiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{ConfigLoadError, RSnesConfig};
     use crate::gui::test_utils::test_picker;
 
     fn picker() -> SaveStatePicker {
         test_picker(&egui::Context::default())
+    }
+
+    #[test]
+    fn test_the_settings_page_counts_as_open_and_closes_with_the_rest() {
+        let mut state = GuiState {
+            settings: Some(SettingsPage::new(RSnesConfig::default())),
+            ..Default::default()
+        };
+        assert!(state.any_open());
+        assert!(state.close_all());
+        assert!(state.settings.is_none());
     }
 
     #[test]
@@ -381,6 +428,121 @@ mod tests {
         assert!(state.close_all());
         assert!(state.save_state_picker.is_none());
         assert!(!state.close_all(), "nothing left to close");
+    }
+
+    #[test]
+    fn test_reloading_shows_the_file_in_the_settings_page() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut state = settings_state(&folder);
+        std::fs::write(
+            state.config_load.path.as_ref().unwrap(),
+            "hotkeys.quit = []",
+        )
+        .unwrap();
+        let settings = state.settings.as_mut().unwrap();
+        settings.draft.hotkeys.pause.clear();
+
+        state.reload_config();
+        assert!(state.config_load.config.hotkeys.quit.is_empty());
+        let settings = state.settings.as_ref().unwrap();
+        assert_eq!(settings.draft, state.config_load.config);
+        assert!(!settings.has_changes(), "unsaved changes are lost");
+        assert_eq!(
+            state.notification.unwrap().text,
+            "Configuration file reloaded."
+        );
+    }
+
+    /// What loading the file at `path` failed with.
+    fn missing_file(path: &str) -> LoadedConfig {
+        let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+        LoadedConfig {
+            path: Some(path.into()),
+            error: Some(ConfigLoadError::IoError(error, path.into())),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_escape_closes_the_overwrite_question_first() {
+        let mut state = GuiState::new(LoadedConfig::default());
+        assert!(!state.cancel_overwrite(), "no settings page");
+
+        let mut page = SettingsPage::new(RSnesConfig::default());
+        page.confirming_overwrite = true;
+        state.settings = Some(page);
+        assert!(state.cancel_overwrite());
+        let page = state.settings.as_ref().expect("the page stays open");
+        assert!(!page.confirming_overwrite);
+        assert!(!state.cancel_overwrite(), "nothing left to cancel");
+    }
+
+    #[test]
+    fn test_a_missing_config_file_isnt_announced() {
+        let state = GuiState::new(missing_file("r-snes_config.toml"));
+        assert!(state.notification.is_none());
+    }
+
+    #[test]
+    fn test_a_broken_config_file_is_announced() {
+        let error = toml::de::from_str::<RSnesConfig>("nope").unwrap_err();
+        let state = GuiState::new(LoadedConfig {
+            path: Some("r-snes_config.toml".into()),
+            error: Some(ConfigLoadError::TomlError(
+                error,
+                "r-snes_config.toml".into(),
+            )),
+            ..Default::default()
+        });
+        assert_eq!(state.notification.unwrap().text, GuiState::CONFIG_PROBLEM);
+    }
+
+    /// A state with the settings page open, its config file in `folder`.
+    fn settings_state(folder: &tempfile::TempDir) -> GuiState {
+        let path = folder.path().join("r-snes_config.toml");
+        GuiState {
+            config_load: LoadedConfig {
+                path: Some(path),
+                ..Default::default()
+            },
+            settings: Some(SettingsPage::new(RSnesConfig::default())),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_saving_settings_uses_them_and_writes_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut state = settings_state(&folder);
+        let settings = state.settings.as_mut().unwrap();
+        settings.draft.hotkeys.quit.clear();
+        let draft = settings.draft.clone();
+
+        state.save_settings();
+        assert_eq!(
+            state.config_load.config, draft,
+            "the running config is the draft"
+        );
+        assert!(!state.settings.as_ref().unwrap().has_changes());
+        let written = crate::config::read_config(state.config_load.path.as_ref()).unwrap();
+        assert_eq!(written, draft, "the file holds the draft");
+        assert!(state.notification.is_some());
+        assert!(state.error_popup.is_none());
+    }
+
+    #[test]
+    fn test_settings_that_cant_be_written_are_still_used() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut state = settings_state(&folder);
+        // A folder where the file should be: it can't be written.
+        std::fs::create_dir(state.config_load.path.as_ref().unwrap()).unwrap();
+        let settings = state.settings.as_mut().unwrap();
+        settings.draft.hotkeys.quit.clear();
+        let draft = settings.draft.clone();
+
+        state.save_settings();
+        assert_eq!(state.config_load.config, draft);
+        assert!(state.error_popup.is_some());
     }
 
     #[test]

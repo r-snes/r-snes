@@ -8,6 +8,7 @@ serde.workspace = true
 
 [dev-dependencies]
 postcard.workspace = true
+tempfile = "3.27.0"
 
 [lints]
 workspace = true
