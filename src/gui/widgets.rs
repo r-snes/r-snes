@@ -127,6 +127,10 @@ fn decode_size_kb(exponent: u8) -> Option<usize> {
     }
 }
 
+/// Width of the ROM information window at least, so its centered title stays
+/// clear of the close button when the information is narrow.
+const ROM_INFO_MIN_WIDTH: f32 = 220.0;
+
 /// ROM information overlay. Toggled with F1.
 pub fn rom_info(ctx: &egui::Context, area: egui::Rect, open: &mut bool, info: Option<&RomInfo>) {
     egui::Window::new("ROM Information")
@@ -137,6 +141,7 @@ pub fn rom_info(ctx: &egui::Context, area: egui::Rect, open: &mut bool, info: Op
         .vscroll(true)
         .hscroll(true)
         .show(ctx, |ui| {
+            ui.set_min_width(ROM_INFO_MIN_WIDTH);
             let Some(info) = info else {
                 ui.centered_and_justified(|ui| {
                     ui.label("No ROM loaded.");
@@ -1354,5 +1359,32 @@ mod tests {
 
         assert!(harness.state().is_none());
         assert!(harness.query_by_label("Saved to slot 1").is_none());
+    }
+
+    #[test]
+    fn test_the_rom_info_title_stays_clear_of_the_close_button() {
+        use crate::save_state::test_utils::test_rom;
+        use crate::test_utils::make_rsnes_from;
+
+        let info = make_rsnes_from(&test_rom()).rom_info();
+        let harness = egui_kittest::Harness::builder()
+            .with_size(crate::gui::Gui::START_GAME_AREA)
+            .build_ui_state(
+                |ui, open: &mut bool| {
+                    rom_info(ui.ctx(), ui.ctx().content_rect(), open, Some(&info));
+                },
+                true,
+            );
+
+        // The title is centered in the window.
+        let font = egui::TextStyle::Heading.resolve(&harness.ctx.global_style());
+        let title = harness.ctx.fonts_mut(|fonts| {
+            fonts.layout_no_wrap("ROM Information".to_owned(), font, egui::Color32::WHITE)
+        });
+        let window = harness.get_by_label("ROM Information").rect();
+        let title_right = window.center().x + title.size().x / 2.0;
+        let close = harness.get_by_label("Close window").rect();
+        let gap = close.left() - title_right;
+        assert!(gap >= 16.0, "{gap}");
     }
 }
