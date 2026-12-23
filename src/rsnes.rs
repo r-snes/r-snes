@@ -216,9 +216,9 @@ impl RSnesCore {
     /// Writes `value` on the bus and returns the access time in master cycles.
     /// Before a PPU register write, the current line is drawn up to the current pixel with the old register values.
     pub fn bus_write(&mut self, addr: SnesAddress, value: u8) -> u32 {
-        let ppu_register =
-            matches!(addr.bank, 0x00..=0x3F | 0x80..=0xBF) && (0x2100..0x2140).contains(&addr.addr);
-        if ppu_register && let Some(y) = self.ppu.visible_line() {
+        if PPU::is_register(addr)
+            && let Some(y) = self.ppu.visible_line()
+        {
             self.ppu_renderer.render_until(&self.ppu, y, self.ppu.output_x());
         }
         self.bus.write(addr, value, &mut self.ppu, &mut self.apu).cycles()
