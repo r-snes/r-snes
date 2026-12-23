@@ -212,7 +212,7 @@ pub struct Renderer {
     // Sprite pixel of each column for the scanline being rendered.
     #[serde(with = "common::serde_arrays::boxed_array")]
     pub(crate) obj_line: Box<[Option<LinePixel>; SCREEN_WIDTH]>,
- 
+
     // Pixels 0..rendered_x of the current line are already drawn.
     rendered_x: usize,
 
