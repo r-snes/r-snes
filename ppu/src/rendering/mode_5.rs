@@ -12,10 +12,11 @@
 
 use crate::ppu::PPU;
 use crate::rendering::renderer::{BgParams, BitDepth, Layer, Priority, Renderer};
+use std::ops::Range;
 
 impl Renderer {
-    /// Renders BG1-BG2 in Mode 5 on framebuffer row `y`.
-    pub fn render_scanline_mode5(&mut self, ppu: &PPU, y: usize) {
+    /// Renders BG1-BG2 in Mode 5 on pixels `x_range` of framebuffer row `y`.
+    pub fn render_scanline_mode5(&mut self, ppu: &PPU, y: usize, x_range: Range<usize>) {
         // Mode 5 order (front to back), between the sprites (OBJ0-OBJ3 = 3, 6, 9, 12):
         //   OBJ3 > BG1.1 > OBJ2 > BG2.1 > OBJ1 > BG1.0 > OBJ0 > BG2.0 > backdrop
 
@@ -38,6 +39,7 @@ impl Renderer {
             self.render_bg_scanline(
                 ppu,
                 y,
+                x_range.clone(),
                 &BgParams {
                     tilemap_base: ppu.regs.bg_tilemap_addr(bg),
                     tiledata_base: ppu.regs.bg_tiledata_addr(bg),
@@ -218,6 +220,28 @@ mod tests {
         assert_eq!(fb_half_pixel(&r, 1, 0), (0, 0, 0));
         assert_eq!(fb_half_pixel(&r, 2, 0), red());
         assert_eq!(fb_half_pixel(&r, 3, 0), (0, 0, 0));
+    }
+
+    // A write in the middle of a line only changes the pixels after it, on both half-pixels
+    // and both half-lines.
+    #[test]
+    fn test_mode5_mid_line_write() {
+        let mut ppu = make_ppu_mode5();
+        enable(&mut ppu, 0x01);
+        setup_bg1_bg2(&mut ppu, 0x0000, 0x0000);
+
+        let mut r = Renderer::new();
+        r.start_line(&ppu, 0);
+        r.render_until(&ppu, 0, 100);
+        set_color(&mut ppu, 1, 0x7C00);
+        r.render_until(&ppu, 0, 200);
+        ppu.write(0x2100, 0x80); // force blank
+        r.render_until(&ppu, 0, 256);
+
+        assert_eq!(fb_pixel(&r, 99, 0), red());
+        assert_eq!(fb_pixel(&r, 100, 0), blue());
+        assert_eq!(fb_pixel(&r, 199, 0), blue());
+        assert_eq!(fb_pixel(&r, 200, 0), (0, 0, 0));
     }
 
     // The left half-pixel is the sub screen, the right one the main screen.
