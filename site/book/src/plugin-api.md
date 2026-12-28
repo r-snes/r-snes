@@ -46,6 +46,7 @@ The permission table is how plugins describe what permissions they request to th
 
 Permission requests follow a permission tree, here's a simple
 example of one:
+
 ```
 +-foo
 | +-a
@@ -64,6 +65,7 @@ example of one:
 ```
 
 For this simple example, let's say all the leaf nodes are booleans:
+
 | Permission tree leaf node | Type |
 |:--------------------------|:-----|
 | `foo.a`                   | bool |
@@ -76,6 +78,7 @@ For this simple example, let's say all the leaf nodes are booleans:
 
 One way of requesting permissions with this permission tree is to
 specify each field:
+
 ```lua
 return {
     permissions = {
@@ -90,7 +93,9 @@ return {
 ```
 
 R-SNES supports several ways to request these exact permissions in a more concise and forward-compatible way:
+
 - To start with, since we request *everything* under `foo` and `baz.d`, and *nothing* under `baz.c`, we can use the `"all"` and `"none"` values which will recursively request either all or none of the leaf nodes:
+
   ```lua
   return {
       permissions = {
@@ -103,7 +108,9 @@ R-SNES supports several ways to request these exact permissions in a more concis
       },
   }
   ```
+
 - If you really want to be explicit about requesting no permissions from `baz.c`, you can leave `c = "none"`, but you can get the exact same result by simply not mentioning `c` at all, nodes that are omitted default to their `"none"` (or `false` for bools) value:
+
   ```lua
   return {
       permissions = {
@@ -115,7 +122,9 @@ R-SNES supports several ways to request these exact permissions in a more concis
       },
   }
   ```
+
 - Lastly, you can replace instances of `node = "all"` (or `node = true`) with just `"node"`, to rewrite `baz.d` for example:
+
   ```lua
   return {
       permissions = {
@@ -125,13 +134,14 @@ R-SNES supports several ways to request these exact permissions in a more concis
       },
   }
   ```
+
   By the same logic, you can even get it down to
+
   ```lua
   return {
       permissions = { "foo", "bar", baz = { "d" } },
   }
   ```
-
 
 ### Actual permission tree
 
@@ -160,17 +170,17 @@ R-SNES supports several ways to request these exact permissions in a more concis
   +-http
 ```
 
-| Permission tree leaf node   | Type   | Functions/Objects injected           |
-|:----------------------------|:-------|:-------------------------------------|
-| `internal.cpu.registers`    | bool\* | [`rsnes.cpu`](#rsnescpu)             |
-| `internal.ppu.cgram`        | bool\* | [`rsnes.ppu.write_cgram`](#rsnesppu) |
-| `internal.bus.read`         | bool\* | [`rsnes.bus.read`](#rsnesbus)        |
-| `internal.bus.write`        | bool\* | [`rsnes.bus.write`](#rsnesbus)       |
-| `internal.input`            | bool\* | [`rsnes.input`](#rsnesinput)         |
-| `internal.emulator.dialog`  | bool\* | *nothing* (unimplemented)            |
-| `internal.emulator.pause`   | bool\* | *nothing* (unimplemented)            |
-| `external.filesystem.files` | [filesystem request](#filesystem-request) | [`rsnes.fs.files`](#rsnesfsfiles) |
-| `external.http`             | bool\* | *nothing* (unimplemented)            |
+| Permission tree leaf node   | Type                                      | Functions/Objects injected           |
+|:----------------------------|:------------------------------------------|:-------------------------------------|
+| `internal.cpu.registers`    | bool\*                                    | [`rsnes.cpu`](#rsnescpu)             |
+| `internal.ppu.cgram`        | bool\*                                    | [`rsnes.ppu.write_cgram`](#rsnesppu) |
+| `internal.bus.read`         | bool\*                                    | [`rsnes.bus.read`](#rsnesbus)        |
+| `internal.bus.write`        | bool\*                                    | [`rsnes.bus.write`](#rsnesbus)       |
+| `internal.input`            | bool\*                                    | [`rsnes.input`](#rsnesinput)         |
+| `internal.emulator.dialog`  | bool\*                                    | *nothing* (unimplemented)            |
+| `internal.emulator.pause`   | bool\*                                    | *nothing* (unimplemented)            |
+| `external.filesystem.files` | [filesystem request](#filesystem-request) | [`rsnes.fs.files`](#rsnesfsfiles)    |
+| `external.http`             | bool\*                                    | *nothing* (unimplemented)            |
 
 \* Fields noted "bool\*" are currently boolean (`true`/`false`) but may be split into more granular permissions in the future.
 
@@ -186,6 +196,7 @@ Manual actions are declared under the `actions` table in the plugin table.
 For now, it only accepts a single action saved as `actions.default` which is bound to run when the user presses the R (keyboard) key.
 
 Example:
+
 ```lua
 return {
     permissions = { internal = { ppu = { "cgram" } } },
@@ -198,7 +209,7 @@ return {
 }
 ```
 
-You should be able to register more manual actions once https://github.com/r-snes/r-snes/issues/252 is resolved.
+You should be able to register more manual actions once <https://github.com/r-snes/r-snes/issues/252> is resolved.
 
 ### Autoactions
 
@@ -226,7 +237,7 @@ return {
 }
 ```
 
-For now, only a single `on_interval` function can be registered, the ability to have several is tracked by https://github.com/r-snes/r-snes/issues/253.
+For now, only a single `on_interval` function can be registered, the ability to have several is tracked by <https://github.com/r-snes/r-snes/issues/253>.
 
 #### `autoactions.on_instr`
 
@@ -235,6 +246,7 @@ For now, only a single `on_interval` function can be registered, the ability to 
 The function receives as parameter the opcode of the instruction that has just been read, and the value of PB and PC (which could also be obtained from [`rsnes.cpu`](#rsnescpu))
 
 Here is an example plugin using `on_instr` to store the executed program in a table which could be used in other actions to inspect what the CPU is doing.
+
 ```lua
 return {
     permissions = {},
@@ -271,20 +283,21 @@ return {
 ### `rsnes.cpu`
 
 `rsnes.cpu` gives read-only access to all CPU registers and to the address bus:
-| Field                   | Type    | Description |
-|:------------------------|:--------|:------------|
-| `cpu.pb`/`cpu.PB`       | Integer | **P**rogram **B**ank: bank number where the CPU is reading code |
-| `cpu.pc`/`cpu.PC`       | Integer | **P**rogram **C**ounter: address within PB where the CPU is reading code |
-| `cpu.a`/`cpu.A`         | Integer | General purpose **A**cumulator |
-| `cpu.x`/`cpu.X`         | Integer | Primary index register |
-| `cpu.y`/`cpu.Y`         | Integer | Secondary index register |
-| `cpu.d`/`cpu.D`         | Integer | **D**irect page register |
-| `cpu.db`/`cpu.DB`       | Integer | **D**ata **B**ank register |
-| `cpu.s`/`cpu.S`         | Integer | **S**tack pointer (within bank 0) |
-| `cpu.p`/`cpu.P`         | Integer | **P**rocessor status register |
+
+| Field                   | Type    | Description                                                                        |
+|:------------------------|:--------|:-----------------------------------------------------------------------------------|
+| `cpu.pb`/`cpu.PB`       | Integer | **P**rogram **B**ank: bank number where the CPU is reading code                    |
+| `cpu.pc`/`cpu.PC`       | Integer | **P**rogram **C**ounter: address within PB where the CPU is reading code           |
+| `cpu.a`/`cpu.A`         | Integer | General purpose **A**cumulator                                                     |
+| `cpu.x`/`cpu.X`         | Integer | Primary index register                                                             |
+| `cpu.y`/`cpu.Y`         | Integer | Secondary index register                                                           |
+| `cpu.d`/`cpu.D`         | Integer | **D**irect page register                                                           |
+| `cpu.db`/`cpu.DB`       | Integer | **D**ata **B**ank register                                                         |
+| `cpu.s`/`cpu.S`         | Integer | **S**tack pointer (within bank 0)                                                  |
+| `cpu.p`/`cpu.P`         | Integer | **P**rocessor status register                                                      |
 | `cpu.e`/`cpu.E`         | Boolean | **E**mulation bit (true when the CPU is in 8-bit compatibility ("emulation") mode) |
-| `cpu.bus_bank`          | Integer | Bank number where the CPU is reading/writing in memory |
-| `cpu.bus_addr`          | Integer |  Address within `cpu.bus_bank` where the CPU is reading/writing in memory |
+| `cpu.bus_bank`          | Integer | Bank number where the CPU is reading/writing in memory                             |
+| `cpu.bus_addr`          | Integer |  Address within `cpu.bus_bank` where the CPU is reading/writing in memory          |
 
 The values read are always up to date: reads in `rsnes.cpu` forward to reading directly from the CPU, and writes are ignored.
 
@@ -293,29 +306,31 @@ The values read are always up to date: reads in `rsnes.cpu` forward to reading d
 `rsnes.ppu` gives various accesses to the **P**icture **P**rocessing **U**nit, which is responsible for all the image rendering.
 
 The PPU has 3 memory units which plugins can (**will** in the near future, a lot is still to do) interact with:
+
 - [CGRAM](https://snes.nesdev.org/wiki/Palettes): color palette which stores 256 15-bit colours which sprites and backgrounds refer to by index to describes colours to render.
 - VRAM: 64KiB memory region storing [tile data](https://snes.nesdev.org/wiki/Tiles) (which tiles exist) and [tile map](https://snes.nesdev.org/wiki/Tilemaps) (which tile data is used for each on-screen tile).
 - [OAM](https://snes.nesdev.org/wiki/Sprites): sprite memory stores which tiles (from VRAM) sprites are made of and the position of sprites on screen
 
-| Function                              | Arguments      | Return value |
-|:--------------------------------------|:---------------|:-------------|
-| `rsnes.ppu.write_cgram(index, color)` | `index`: cgram index 0-255, `color`: 15-bit BGR colour | `nil` |
+| Function                              | Arguments                                              | Return value |
+|:--------------------------------------|:-------------------------------------------------------|:-------------|
+| `rsnes.ppu.write_cgram(index, color)` | `index`: cgram index 0-255, `color`: 15-bit BGR colour | `nil`        |
 
 ([`read_cgram`](https://github.com/r-snes/r-snes/issues/246) and other functions [for VRAM](https://github.com/r-snes/r-snes/issues/247) and [OAM](https://github.com/r-snes/r-snes/issues/248) will come in the future)
 
 ### `rsnes.bus`
 
 `rsnes.bus` gives full access to the entire addressable memory space, following the [SNES memory map](https://snes.nesdev.org/wiki/Memory_map):
+
 - Cartridge:
   - ROM
   - S-RAM (save data)
 - IO Registers
 - RAM
 
-| Function                       | Arguments      | Return value |
-|:-------------------------------|:---------------|:-------------|
-| `rsnes.bus.read(addr)`         | `addr`: global SNES address 0-0xFFFFFF | Read byte (Integer 0-255) |
-| `rsnes.bus.write(addr, value)` | `addr`: global SNES address 0-0xFFFFFF, `value`: byte to write | `nil` |
+| Function                       | Arguments                                                      | Return value              |
+|:-------------------------------|:---------------------------------------------------------------|:--------------------------|
+| `rsnes.bus.read(addr)`         | `addr`: global SNES address 0-0xFFFFFF                         | Read byte (Integer 0-255) |
+| `rsnes.bus.write(addr, value)` | `addr`: global SNES address 0-0xFFFFFF, `value`: byte to write | `nil`                     |
 
 > [!WARNING]
 > Accessing the IO zone with `rsnes.bus` can have intricate side effects compared to other memory regions (i.e. even only reading certain registers can affect internal state, which could alter further reads from the CPU), so where possible you should use other functions such as `rsnes.ppu.write_cgram` to directly access the raw memory instead of going through the IO interface.
@@ -362,6 +377,7 @@ The PPU has 3 memory units which plugins can (**will** in the near future, a lot
 #### Filesystem request
 
 For now, filesystem requests are of the form
+
 ```lua
 return {
     permissions = {
@@ -385,12 +401,12 @@ Better options will come in future versions
 
 `<open_options>` can have the following values:
 
-| Open options   | Description                       | Granted methods |
-|:---------------|:----------------------------------|:----------------|
-| `"read_only"`    | Open a file only for reading     | `file.read`     |
-| `"create_only"`  | Open a file only if doesn't exist already (can't read nor write existing files) | *all file methods* |
-| `{ mode = "append_only", create = true/false }`  | Open a file for writing only, only appending to a file if it exists (prevents erasing data in existing files). The plugin will be allowed to create a new file only if `create` is set to true.<br>`create` defaults to `false` if unspecified. | `file.write` |
-| `{ mode = "truncate"/"append"/"start", create = true/false, read = true/false }`  | Open a file for writing and optionally reading.<br>- `"truncate"` fully clears the file on open (as by `file.clear()`).<br>- `"append"` opens the file in append mode, meaning the file cursor is placed at the end of file so that calls to `file.write` append to the file leaving existing file contents intact.<br>- `"start"` Opens the file without clearing it and leaves the file cursor at the start of the file, meaning that `file.write` will overwrite existing file contents (if any) each time it is called, leaving potential existing contents past the file cursor untouched.<br><br>`create` behaves the same as for `"append_only"`.<br>`read` defaults to `false` if unspecified, and gives `file.read` when `true`. | `file.write`, `file.seek`, `file.truncate`, `file.clear`, optionally `file.read` |
+| Open options | Description | Granted methods |
+| :--------------- | :---------------------------------- | :---------------- |
+| `"read_only"` | Open a file only for reading | `file.read` |
+| `"create_only"` | Open a file only if doesn't exist already (can't read nor write existing files) | *all file methods* |
+| `{ mode = "append_only", create = true/false }` | Open a file for writing only, only appending to a file if it exists (prevents erasing data in existing files). The plugin will be allowed to create a new file only if `create` is set to true.<br>`create` defaults to `false` if unspecified. | `file.write` |
+| `{ mode = "truncate"/"append"/"start", create = true/false, read = true/false }` | Open a file for writing and optionally reading.<br>- `"truncate"` fully clears the file on open (as by `file.clear()`).<br>- `"append"` opens the file in append mode, meaning the file cursor is placed at the end of file so that calls to `file.write` append to the file leaving existing file contents intact.<br>- `"start"` Opens the file without clearing it and leaves the file cursor at the start of the file, meaning that `file.write` will overwrite existing file contents (if any) each time it is called, leaving potential existing contents past the file cursor untouched.<br><br>`create` behaves the same as for `"append_only"`.<br>`read` defaults to `false` if unspecified, and gives `file.read` when `true`. | `file.write`, `file.seek`, `file.truncate`, `file.clear`, optionally `file.read` |
 | `"all"` | Equivalent to `{ mode = "truncate", create = true, read = true }` | *all file methods* |
 
 #### File methods
@@ -398,9 +414,9 @@ Better options will come in future versions
 All "methods" on files objects from `rsnes.fs.files` are free functions, they should be called with `file.method(...)` (and not `file:method(...)` as all standard lua I/O methods do)
 
 | Method | Description |
-|:-------|:------------|
-| `read(mode)` | [Standard lua `read` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:read) **only `"a"` supported** | |
-| `write(contents, ...)` | [Standard lua `write` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:write) | |
+| :------- | :------------ |
+| `read(mode)` | [Standard lua `read` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:read) **only `"a"` supported** |
+| `write(contents, ...)` | [Standard lua `write` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:write) |
 | `seek(origin, offset)` | [Standard lua `seek` method](https://www.lua.org/manual/5.4/manual.html#pdf-file:seek) |
-| `truncate(size)` | Resizes the file on disk to the specified integer `size` using [`set_len`](https://doc.rust-lang.org/std/fs/struct.File.html#method.set_len) (which calls [`ftruncate`](https://linux.die.net/man/2/ftruncate)). Leaves the file cursor at its current position, you may want to call `file.seek("set", size)` to put at the cursor at the new end of file, or `file.seek("set")` (the default value of `offset` is 0) to place the cursor at the start of the file.
-| `clear()` | Shortcut for `file.truncate(0); file.seek("set")`
+| `truncate(size)` | Resizes the file on disk to the specified integer `size` using [`set_len`](https://doc.rust-lang.org/std/fs/struct.File.html#method.set_len) (which calls [`ftruncate`](https://linux.die.net/man/2/ftruncate)). Leaves the file cursor at its current position, you may want to call `file.seek("set", size)` to put at the cursor at the new end of file, or `file.seek("set")` (the default value of `offset` is 0) to place the cursor at the start of the file. |
+| `clear()` | Shortcut for `file.truncate(0); file.seek("set")` |
