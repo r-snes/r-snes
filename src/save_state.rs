@@ -488,8 +488,8 @@ mod tests {
     #[test]
     fn loading_restarts_the_plugin_interval() {
         let plugin = plugins::plugin::Plugin::load_from_raw(b"return { permissions = {} }", None);
-        let mut emu =
-            RSnesEmu::new_with_plugin(make_rsnes_from(&test_rom()), Some(plugin.unwrap())).unwrap();
+        let mut emu = RSnesEmu::new(make_rsnes_from(&test_rom()));
+        emu.load_plugin(plugin.unwrap()).unwrap();
         let bytes = emu.save_state().unwrap();
 
         emu.plugin_mut().unwrap().next_interval_master_cycle = Some(123_456);

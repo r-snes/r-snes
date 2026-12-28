@@ -141,16 +141,11 @@ fn gui_emu_loop(
 
     let mut save_states = GameSaveStates::for_rom(&rom_info.header.title, rsnes.rom_checksum);
 
-    let mut emu = cfg_select! {
-        feature = "plugins" => match RSnesEmu::new_with_plugin(rsnes, plugin) {
-            Ok(emu) => emu,
-            Err(e) => {
-                gui.pass_error(Box::new(e));
-                return None;
-            }
-        },
-        _ => RSnesEmu::new(rsnes),
-    };
+    let mut emu = RSnesEmu::new(rsnes);
+    #[cfg(feature = "plugins")]
+    if let Some(plugin) = plugin {
+        gui.unwrap_result(emu.load_plugin(plugin));
+    }
 
     let mut audio = GameAudio::new();
     // Paused by the user.
@@ -273,11 +268,7 @@ fn gui_emu_loop(
                 }
 
                 #[cfg(feature = "plugins")]
-                RSnesEvent::RunPluginDefault => {
-                    if let Some(p) = emu.plugin_mut() {
-                        gui.unwrap_result(p.run_default())
-                    }
-                }
+                RSnesEvent::RunPluginDefault => gui.unwrap_result(emu.run_plugin_default()),
             }
         }
 
@@ -298,9 +289,7 @@ fn gui_emu_loop(
     audio.stop(gui);
 
     #[cfg(feature = "plugins")]
-    if let Some(p) = emu.plugin_mut() {
-        gui.unwrap_result(p.run_exit())
-    }
+    gui.unwrap_result(emu.unload_plugin());
 
     let time = Instant::now();
     let program_duration = time.duration_since(exec_start).as_secs_f64();
