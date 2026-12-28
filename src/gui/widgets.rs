@@ -57,6 +57,7 @@ pub fn menu_bar(
                     {
                         ui.separator();
                         item(ui, Command::LoadPlugin, "Load plugin...", false);
+                        item(ui, Command::UnloadPlugin, "Unload plugin", false);
                     }
                     ui.separator();
                     item(ui, Command::Quit, "Quit", false);
@@ -916,14 +917,7 @@ pub fn plugin_perm_request(
             .default_height(400.0)
             .vscroll(true)
             .show(ctx, |ui| {
-                let name = p
-                    .plugin
-                    .path
-                    .as_ref()
-                    .and_then(|path| path.file_name())
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "<in-memory plugin>".to_owned());
-                ui.label(RichText::new(name).monospace());
+                ui.label(RichText::new(p.plugin.name()).monospace());
                 req.show_gui(ui);
             });
 

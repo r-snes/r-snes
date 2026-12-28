@@ -117,6 +117,18 @@ fn run_slot_action(
     })
 }
 
+/// Starts a plugin whose permissions were granted, in place of the running one.
+#[cfg(feature = "plugins")]
+fn start_plugin(gui: &mut Gui, emu: &mut RSnesEmu, plugin: Plugin) {
+    let name = plugin.name();
+    let result = emu.load_plugin(plugin);
+    // An error can also come from the plugin that was replaced.
+    if emu.plugin_mut().is_some() {
+        gui.notify(format!("Loaded plugin {name}"));
+    }
+    gui.unwrap_result(result);
+}
+
 fn gui_emu_loop(
     gui: &mut gui::Gui,
     rsnes: RSnesCore,
@@ -141,16 +153,11 @@ fn gui_emu_loop(
 
     let mut save_states = GameSaveStates::for_rom(&rom_info.header.title, rsnes.rom_checksum);
 
-    let mut emu = cfg_select! {
-        feature = "plugins" => match RSnesEmu::new_with_plugin(rsnes, plugin) {
-            Ok(emu) => emu,
-            Err(e) => {
-                gui.pass_error(Box::new(e));
-                return None;
-            }
-        },
-        _ => RSnesEmu::new(rsnes),
-    };
+    let mut emu = RSnesEmu::new(rsnes);
+    #[cfg(feature = "plugins")]
+    if let Some(plugin) = plugin {
+        start_plugin(gui, &mut emu, plugin);
+    }
 
     let mut audio = GameAudio::new();
     // Paused by the user.
@@ -203,6 +210,11 @@ fn gui_emu_loop(
             },
         );
         drop(core);
+
+        #[cfg(feature = "plugins")]
+        if let Some(plugin) = gui.take_granted_plugin() {
+            start_plugin(gui, &mut emu, plugin);
+        }
 
         // Whether the save state window must show the slots again.
         let mut slots_changed = false;
@@ -273,11 +285,12 @@ fn gui_emu_loop(
                 }
 
                 #[cfg(feature = "plugins")]
-                RSnesEvent::RunPluginDefault => {
-                    if let Some(p) = emu.plugin_mut() {
-                        gui.unwrap_result(p.run_default())
-                    }
+                RSnesEvent::UnloadPlugin => {
+                    gui.unwrap_result(emu.unload_plugin());
+                    gui.notify("Plugin unloaded");
                 }
+                #[cfg(feature = "plugins")]
+                RSnesEvent::RunPluginDefault => gui.unwrap_result(emu.run_plugin_default()),
             }
         }
 
@@ -298,9 +311,7 @@ fn gui_emu_loop(
     audio.stop(gui);
 
     #[cfg(feature = "plugins")]
-    if let Some(p) = emu.plugin_mut() {
-        gui.unwrap_result(p.run_exit())
-    }
+    gui.unwrap_result(emu.unload_plugin());
 
     let time = Instant::now();
     let program_duration = time.duration_since(exec_start).as_secs_f64();

@@ -7,10 +7,12 @@ use apu::Apu;
 use bus::Bus;
 use bus::cartridge::header::RomHeader;
 use bus::io::IrqMode;
+#[cfg(feature = "plugins")]
+use common::snes_address::SnesAddress;
 use cpu::cpu::CPU;
 use cpu::cpu::CycleResult;
 #[cfg(feature = "plugins")]
-use plugins::plugin::Plugin;
+use plugins::plugin::{Plugin, PluginRunError};
 use ppu::constants::*;
 use ppu::ppu::PPU;
 use ppu::ppu::PpuEvent;
@@ -38,6 +40,12 @@ impl JoypadState {
         } else {
             self.0 &= !button.mask();
         }
+    }
+
+    /// Releases several buttons at once, given in a JOY1 layout.
+    #[cfg(feature = "plugins")]
+    pub fn release(&mut self, buttons: u16) {
+        self.0 &= !buttons;
     }
 
     /// Raw bits in a JOY1 layout.
@@ -102,6 +110,26 @@ pub struct RSnesEmu {
     #[cfg(feature = "plugins")]
     plugin: Option<Plugin>,
 }
+
+/// A plugin failed and is no longer running
+#[cfg(feature = "plugins")]
+#[derive(Debug)]
+pub struct PluginStoppedError {
+    /// Name of the plugin
+    pub name: String,
+    /// What went wrong
+    pub error: PluginRunError,
+}
+
+#[cfg(feature = "plugins")]
+impl std::fmt::Display for PluginStoppedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "The plugin {} was stopped: {}", self.name, self.error)
+    }
+}
+
+#[cfg(feature = "plugins")]
+impl Error for PluginStoppedError {}
 
 impl RSnesCore {
     pub const MASTER_CLOCK_HZ: u64 = 21_477_300;
@@ -356,10 +384,6 @@ impl RSnesEmu {
     #[cfg(feature = "plugins")]
     const REAL_TIME_CHECK_PERIOD_CYCLES: u64 = 16384;
 
-    #[cfg_attr(
-        all(feature = "plugins", not(test)),
-        expect(unused, reason = "unused for now, but makes sense to have")
-    )]
     pub fn new(core: RSnesCore) -> Self {
         cfg_select! {
             feature = "plugins" => Self {
@@ -370,18 +394,58 @@ impl RSnesEmu {
         }
     }
 
+    /// Starts a plugin whose permissions were granted, in place of the
+    /// running one, if any.
+    ///
+    /// An error can come from either plugin, the old one is unloaded in any
+    /// case, and the new one only runs if its `init` succeeded.
     #[cfg(feature = "plugins")]
-    pub fn new_with_plugin(
-        core: RSnesCore,
-        mut plugin: Option<Plugin>,
-    ) -> Result<Self, piccolo::ExternError> {
-        let rc = Rc::new(RefCell::new(core));
+    pub fn load_plugin(&mut self, mut plugin: Plugin) -> Result<(), PluginStoppedError> {
+        let unload_result = self.unload_plugin();
 
-        if let Some(plugin) = &mut plugin {
-            RSnesCore::inject_into_lua(&rc, plugin);
-            plugin.run_init()?;
-        }
-        Ok(Self { core: rc, plugin })
+        RSnesCore::inject_into_lua(&self.core, &mut plugin);
+        let init = plugin.run_init();
+        self.plugin = Some(plugin);
+        self.stop_plugin_on_error(init)?;
+
+        unload_result
+    }
+
+    /// Runs the `exit` function of the plugin, if one is running, and drops it.
+    #[cfg(feature = "plugins")]
+    pub fn unload_plugin(&mut self) -> Result<(), PluginStoppedError> {
+        let exit = self.plugin.as_mut().map_or(Ok(()), Plugin::run_exit);
+        self.stop_plugin_on_error(exit)?;
+        self.drop_plugin();
+        Ok(())
+    }
+
+    /// Runs the `default` action of the plugin, if one is running.
+    #[cfg(feature = "plugins")]
+    pub fn run_plugin_default(&mut self) -> Result<(), PluginStoppedError> {
+        let result = self.plugin.as_mut().map_or(Ok(()), Plugin::run_default);
+        self.stop_plugin_on_error(result)
+    }
+
+    /// Drops the plugin if one of its functions failed. Its `exit` isn't run:
+    /// the plugin may be in any state.
+    #[cfg(feature = "plugins")]
+    fn stop_plugin_on_error(
+        &mut self,
+        result: Result<(), PluginRunError>,
+    ) -> Result<(), PluginStoppedError> {
+        result.map_err(|error| PluginStoppedError {
+            name: self.drop_plugin().map(|plugin| plugin.name()).unwrap_or_default(),
+            error,
+        })
+    }
+
+    /// Takes the plugin out, releasing the buttons it was pressing.
+    #[cfg(feature = "plugins")]
+    fn drop_plugin(&mut self) -> Option<Plugin> {
+        let plugin = self.plugin.take()?;
+        self.core.borrow_mut().joypads[0].release(plugin.held_buttons.get());
+        Some(plugin)
     }
 
     /// The console, to read it.
@@ -413,7 +477,7 @@ impl RSnesEmu {
     }
 
     #[cfg(feature = "plugins")]
-    pub fn update(&mut self) -> Result<(), piccolo::ExternError> {
+    pub fn update(&mut self) -> Result<(), PluginStoppedError> {
         // Advance the core exactly one master cycle, and grab everything
         // we need from it
         let (instr_start, master_cycles) = {
@@ -431,6 +495,19 @@ impl RSnesEmu {
             return Ok(());
         };
 
+        let result = Self::run_autoactions(plugin, instr_start, master_cycles);
+        self.stop_plugin_on_error(result)
+    }
+
+    /// Runs the autoactions of the plugin that are due at this master cycle.
+    /// `instr_start` is the opcode and address of the instruction about to
+    /// start, if any.
+    #[cfg(feature = "plugins")]
+    fn run_autoactions(
+        plugin: &mut Plugin,
+        instr_start: Option<(u8, SnesAddress)>,
+        master_cycles: u64,
+    ) -> Result<(), PluginRunError> {
         if let Some((opcode, addr)) = instr_start {
             plugin.run_on_instr(opcode, addr)?;
         }
@@ -487,6 +564,115 @@ mod tests {
     use ppu::constants::{MASTER_CYCLES_PER_SCANLINE, SCANLINES_PER_FRAME};
 
     use crate::test_utils::*;
+
+    /// An emulator running no plugin yet, and the plugin made of `source`.
+    #[cfg(feature = "plugins")]
+    fn emu_and_plugin(source: &str) -> (RSnesEmu, Plugin) {
+        let plugin = Plugin::load_from_raw(source.as_bytes(), Some("test.lua".into())).unwrap();
+        (RSnesEmu::new(TestRsnesCore::new().0), plugin)
+    }
+
+    #[cfg(feature = "plugins")]
+    fn read_wram(emu: &RSnesEmu, addr: u16) -> u8 {
+        emu.core().bus.wram.read(snes_addr!(0x7E:addr)).0
+    }
+
+    /// A plugin writing 1 to $7E0000 + `offset` in `init`, 2 in `exit`.
+    #[cfg(feature = "plugins")]
+    fn wram_write_plugin(offset: u8) -> String {
+        format!(
+            "return {{
+                permissions = {{ internal = {{ bus = 'all' }} }},
+                init = function() rsnes.bus.write(0x7E0000 + {offset}, 1) end,
+                exit = function() rsnes.bus.write(0x7E0000 + {offset}, 2) end,
+            }}"
+        )
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn test_a_plugin_is_loaded_mid_game_and_unloaded() {
+        let (mut emu, plugin) = emu_and_plugin(&wram_write_plugin(0));
+        for _ in 0..1000 {
+            emu.update().unwrap();
+        }
+
+        emu.load_plugin(plugin).unwrap();
+        assert!(emu.plugin_mut().is_some());
+        assert_eq!(read_wram(&emu, 0), 1, "init ran");
+
+        emu.unload_plugin().unwrap();
+        assert!(emu.plugin_mut().is_none());
+        assert_eq!(read_wram(&emu, 0), 2, "exit ran");
+
+        emu.unload_plugin().expect("nothing to unload is not an error");
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn test_loading_a_plugin_unloads_the_running_one() {
+        let (mut emu, first) = emu_and_plugin(&wram_write_plugin(0));
+        let (_, second) = emu_and_plugin(&wram_write_plugin(1));
+
+        emu.load_plugin(first).unwrap();
+        emu.load_plugin(second).unwrap();
+
+        assert_eq!(read_wram(&emu, 0), 2, "the first one exited");
+        assert_eq!(read_wram(&emu, 1), 1, "the second one is running");
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn test_a_plugin_is_stopped_by_its_first_error() {
+        let sources = [
+            "return { init = function() error('oops') end }",
+            "return { exit = function() error('oops') end }",
+            "return { actions = { default = function() error('oops') end } }",
+            "return { autoactions = { on_instr = function() error('oops') end } }",
+        ];
+        for source in sources {
+            let (mut emu, plugin) = emu_and_plugin(source);
+            let result = emu
+                .load_plugin(plugin)
+                .and_then(|()| emu.run_plugin_default())
+                .and_then(|()| (0..1000).try_for_each(|_| emu.update()))
+                .and_then(|()| emu.unload_plugin());
+
+            let message = result.expect_err(source).to_string();
+            assert!(message.contains("test.lua"), "{message}");
+            assert!(message.contains("oops"), "{message}");
+            assert!(emu.plugin_mut().is_none(), "{source}");
+            emu.update().expect("the game goes on without the plugin");
+        }
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn test_unloading_releases_only_the_buttons_of_the_plugin() {
+        use crate::gui::SnesButton;
+
+        let (mut emu, plugin) = emu_and_plugin(
+            "return {
+                permissions = { internal = { 'input' } },
+                init = function()
+                    rsnes.input.press_a()
+                    rsnes.input.press_left()
+                    rsnes.input.release_left()
+                end,
+            }",
+        );
+        emu.load_plugin(plugin).unwrap();
+        // The player holds left and start.
+        emu.core_mut().joypads[0].set(SnesButton::Left, true);
+        emu.core_mut().joypads[0].set(SnesButton::Start, true);
+
+        emu.unload_plugin().unwrap();
+
+        assert_eq!(
+            emu.core().joypads[0].bits(),
+            SnesButton::Left.mask() | SnesButton::Start.mask()
+        );
+    }
 
     #[test]
     fn test_cpu_update_function() {
