@@ -33,10 +33,17 @@ Basically, plugin files must end with a `return` statement which returns a "plug
 
 The `permissions` field declares what permissions the plugin request, as described in [**Permission requests**](#permission-requests)<br>
 `init` and `exit` are the very first and very last bits of code that your plugin will run with its granted permissions. `init` is run once, right after the plugin received permissions. `exit` is run once, just before your plugin is unloaded.<br>
+A plugin can be loaded in the middle of a game, so `init` shouldn't assume that the game has just started.<br>
 `actions` is a table which defines some functions that the user will be able to manually call, see [**Manual actions**](#manual-actions-user-run).<br>
 `autoactions` defines functions which will called automatically by the emulator, see [**Autoactions**](#autoactions).
 
 All of these fields can be omitted, in which case they will default to doing nothing.
+
+> [!NOTE]
+> If any of these functions raises an error, or runs for more than
+> 5 seconds, the plugin is stopped and the error is shown to the user.
+> `exit` is **not** run in that case. The time limit also applies to
+> the code before the final `return`.<br>
 
 ## Permission requests
 

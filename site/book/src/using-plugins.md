@@ -4,12 +4,14 @@ Plugins are Lua files (`.lua`) that add features to the emulator: cheats, game a
 
 ## Loading a plugin
 
-Plugins are loaded **before** starting a game:
+You can load a plugin at any time, with or without a game running:
 
-1. Start R-SNES. If a game is running, close it with `Esc`.
-2. Open the **File** menu and choose **Load plugin…** (or press `Ctrl+P`), then pick the `.lua` file.
-3. A **Plugin Permissions** window lists everything the plugin asks for (see [below](#reviewing-permissions)). Click **Grant requested permissions** to accept, or **Cancel plugin execution** to refuse.
-4. Open a ROM (`Ctrl+L`). The plugin starts together with the game.
+1. Open the **File** menu and choose **Load plugin…** (or press `Ctrl+P`), then pick the `.lua` file.
+2. A **Plugin Permissions** window lists everything the plugin asks for (see [below](#reviewing-permissions)). Click **Grant requested permissions** to accept, or **Cancel plugin execution** to refuse.
+
+If a game is running, the plugin starts right away. Otherwise, it starts together with the next game you open.
+
+Only one plugin runs at a time: loading another one replaces it. To stop the plugin without closing the game, choose **File > Unload plugin** (or press `Ctrl+U`).
 
 When you close the game, the plugin stops too. Load it again before opening the next game if you still want it.
 
@@ -49,7 +51,7 @@ cargo run --release
 
 On Windows, release builds don't open a console. Build with the `console` feature to get one: `cargo run --release --features console`.
 
-If a plugin crashes, R-SNES shows its error in a window.
+If a plugin crashes, or runs for more than 5 seconds without finishing, R-SNES stops it and shows the error in a window. The game goes on without the plugin; load it again to restart it.
 
 ## Loading a plugin from the command line
 

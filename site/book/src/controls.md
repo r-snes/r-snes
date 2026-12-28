@@ -41,7 +41,8 @@ Buttons are mapped by position, so the layout matches the original SNES controll
 | :------- | :--------- | :----- |
 | Open a ROM | `Ctrl+L` | File > Open ROM… |
 | Close the ROM (or the open window) | `Esc` | File > Close ROM |
-| Load a plugin (no ROM running) | `Ctrl+P` | File > Load plugin… |
+| Load a plugin | `Ctrl+P` | File > Load plugin… |
+| Unload the plugin | `Ctrl+U` | File > Unload plugin |
 | Quit | `Ctrl+Q` | File > Quit |
 | Pause / resume | `P` | Emulation > Pause |
 | Reset the console | `Ctrl+R` | Emulation > Reset |

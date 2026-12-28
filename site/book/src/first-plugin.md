@@ -27,7 +27,7 @@ return {
 Every plugin is a Lua file that ends by **returning a table**: the plugin table. Here it has two fields:
 
 - `permissions` lists what the plugin is allowed to access. This plugin only prints a message, so it asks for nothing: `{}`.
-- `init` is a function R-SNES calls once, when the game starts.
+- `init` is a function R-SNES calls once, when the plugin starts.
 
 Now run it:
 
