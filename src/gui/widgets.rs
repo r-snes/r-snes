@@ -57,6 +57,7 @@ pub fn menu_bar(
                     {
                         ui.separator();
                         item(ui, Command::LoadPlugin, "Load plugin...", false);
+                        item(ui, Command::UnloadPlugin, "Unload plugin", false);
                     }
                     ui.separator();
                     item(ui, Command::Quit, "Quit", false);

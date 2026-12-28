@@ -117,6 +117,18 @@ fn run_slot_action(
     })
 }
 
+/// Starts a plugin whose permissions were granted, in place of the running one.
+#[cfg(feature = "plugins")]
+fn start_plugin(gui: &mut Gui, emu: &mut RSnesEmu, plugin: Plugin) {
+    let name = plugin.name();
+    let result = emu.load_plugin(plugin);
+    // An error can also come from the plugin that was replaced.
+    if emu.plugin_mut().is_some() {
+        gui.notify(format!("Loaded plugin {name}"));
+    }
+    gui.unwrap_result(result);
+}
+
 fn gui_emu_loop(
     gui: &mut gui::Gui,
     rsnes: RSnesCore,
@@ -144,7 +156,7 @@ fn gui_emu_loop(
     let mut emu = RSnesEmu::new(rsnes);
     #[cfg(feature = "plugins")]
     if let Some(plugin) = plugin {
-        gui.unwrap_result(emu.load_plugin(plugin));
+        start_plugin(gui, &mut emu, plugin);
     }
 
     let mut audio = GameAudio::new();
@@ -198,6 +210,11 @@ fn gui_emu_loop(
             },
         );
         drop(core);
+
+        #[cfg(feature = "plugins")]
+        if let Some(plugin) = gui.take_granted_plugin() {
+            start_plugin(gui, &mut emu, plugin);
+        }
 
         // Whether the save state window must show the slots again.
         let mut slots_changed = false;
@@ -267,6 +284,11 @@ fn gui_emu_loop(
                     }
                 }
 
+                #[cfg(feature = "plugins")]
+                RSnesEvent::UnloadPlugin => {
+                    gui.unwrap_result(emu.unload_plugin());
+                    gui.notify("Plugin unloaded");
+                }
                 #[cfg(feature = "plugins")]
                 RSnesEvent::RunPluginDefault => gui.unwrap_result(emu.run_plugin_default()),
             }

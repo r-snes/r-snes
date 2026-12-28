@@ -185,8 +185,7 @@ pub struct GuiState {
     #[cfg(feature = "plugins")]
     pub pending_plugin: Option<PendingPlugin>,
 
-    /// A plugin the user granted, waiting to be handed back to `gui_loop`
-    /// when the idle loop exits.
+    /// A plugin the user granted, waiting for `main.rs` to start it.
     #[cfg(feature = "plugins")]
     pub granted_plugin: Option<Plugin>,
 

@@ -34,10 +34,12 @@ pub enum Command {
     ReloadConfig,
     /// Show or hide the config error window.
     ToggleConfigErrors,
-    /// Pick a Lua plugin with a file dialog. Only possible with no game running,
-    /// since the plugin is injected when the next ROM starts.
+    /// Pick a Lua plugin with a file dialog.
     #[cfg(feature = "plugins")]
     LoadPlugin,
+    /// Stop the running plugin.
+    #[cfg(feature = "plugins")]
+    UnloadPlugin,
     /// Run the `default` action of the loaded plugin.
     #[cfg(feature = "plugins")]
     RunPluginDefault,
@@ -99,6 +101,8 @@ impl Command {
         #[cfg(feature = "plugins")]
         Command::LoadPlugin,
         #[cfg(feature = "plugins")]
+        Command::UnloadPlugin,
+        #[cfg(feature = "plugins")]
         Command::RunPluginDefault,
     ];
 
@@ -118,6 +122,8 @@ impl Command {
             Command::ToggleConfigErrors => Shortcut::ctrl(Keycode::E),
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => Shortcut::ctrl(Keycode::P),
+            #[cfg(feature = "plugins")]
+            Command::UnloadPlugin => Shortcut::ctrl(Keycode::U),
             #[cfg(feature = "plugins")]
             Command::RunPluginDefault => Shortcut::plain(Keycode::R),
         }
@@ -152,9 +158,9 @@ impl Command {
 
             Command::ReloadConfig => true,
             #[cfg(feature = "plugins")]
-            Command::LoadPlugin => !rom_loaded,
+            Command::LoadPlugin => true,
             #[cfg(feature = "plugins")]
-            Command::RunPluginDefault => data.plugin_loaded,
+            Command::UnloadPlugin | Command::RunPluginDefault => data.plugin_loaded,
         }
     }
 }
@@ -238,6 +244,20 @@ mod tests {
         assert!(!Command::UndoLoadState.is_enabled(&idle));
         assert!(!Command::ChooseSaveState.is_enabled(&idle));
         assert!(Command::OpenRom.is_enabled(&idle));
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn test_plugin_commands_need_a_running_plugin_except_loading() {
+        for plugin_loaded in [false, true] {
+            let data = GuiFrameData {
+                plugin_loaded,
+                ..Default::default()
+            };
+            assert!(Command::LoadPlugin.is_enabled(&data));
+            assert_eq!(Command::UnloadPlugin.is_enabled(&data), plugin_loaded);
+            assert_eq!(Command::RunPluginDefault.is_enabled(&data), plugin_loaded);
+        }
     }
 
     #[test]

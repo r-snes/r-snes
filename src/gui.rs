@@ -160,6 +160,10 @@ pub enum RSnesEvent {
     /// Go back to the state before the last load
     UndoLoadState,
 
+    /// Stop the running plugin
+    #[cfg(feature = "plugins")]
+    UnloadPlugin,
+
     /// Run the `default` action of a plugin (if a plugin is loaded, and if it defines one)
     #[cfg(feature = "plugins")]
     RunPluginDefault,
@@ -415,11 +419,9 @@ impl Gui {
         self.state.close_all();
     }
 
-    /// Takes the plugin the user granted this idle session, if any, and
-    /// abandons any still-undecided prompt. Called when the idle loop exits.
+    /// Takes the plugin the user granted since the last call, if any.
     #[cfg(feature = "plugins")]
     pub fn take_granted_plugin(&mut self) -> Option<Plugin> {
-        self.state.pending_plugin = None;
         self.state.granted_plugin.take()
     }
 
@@ -473,6 +475,8 @@ impl Gui {
             }
             #[cfg(feature = "plugins")]
             Command::LoadPlugin => self.load_plugin_dialog(),
+            #[cfg(feature = "plugins")]
+            Command::UnloadPlugin => out.push(RSnesEvent::UnloadPlugin),
             #[cfg(feature = "plugins")]
             Command::RunPluginDefault => out.push(RSnesEvent::RunPluginDefault),
         }
