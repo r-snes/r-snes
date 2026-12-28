@@ -10,7 +10,7 @@ use bus::io::IrqMode;
 use cpu::cpu::CPU;
 use cpu::cpu::CycleResult;
 #[cfg(feature = "plugins")]
-use plugins::plugin::Plugin;
+use plugins::plugin::{Plugin, PluginRunError};
 use ppu::constants::*;
 use ppu::ppu::PPU;
 use ppu::ppu::PpuEvent;
@@ -374,7 +374,7 @@ impl RSnesEmu {
     pub fn new_with_plugin(
         core: RSnesCore,
         mut plugin: Option<Plugin>,
-    ) -> Result<Self, piccolo::ExternError> {
+    ) -> Result<Self, PluginRunError> {
         let rc = Rc::new(RefCell::new(core));
 
         if let Some(plugin) = &mut plugin {
@@ -413,7 +413,7 @@ impl RSnesEmu {
     }
 
     #[cfg(feature = "plugins")]
-    pub fn update(&mut self) -> Result<(), piccolo::ExternError> {
+    pub fn update(&mut self) -> Result<(), PluginRunError> {
         // Advance the core exactly one master cycle, and grab everything
         // we need from it
         let (instr_start, master_cycles) = {

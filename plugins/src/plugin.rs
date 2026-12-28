@@ -10,6 +10,7 @@ use crate::plugin::gui::PluginPermRequest;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use common::snes_address::SnesAddress;
 use piccolo as picc;
@@ -31,6 +32,23 @@ pub enum PluginLoadError {
     LuaError(picc::error::ExternError),
     /// The value returned by the plugin file is not a valid plugin table
     PluginTabError(picc::error::ExternError),
+    /// The code of the plugin file ran for longer than [`Plugin::MAX_RUN_TIME`]
+    TimedOut,
+}
+
+/// Why a call to a plugin's lua code failed
+#[derive(Debug)]
+pub enum PluginRunError {
+    /// The lua code raised an error
+    Lua(picc::ExternError),
+    /// The lua code ran for longer than [`Plugin::MAX_RUN_TIME`]
+    TimedOut,
+}
+
+impl From<picc::ExternError> for PluginRunError {
+    fn from(error: picc::ExternError) -> Self {
+        Self::Lua(error)
+    }
 }
 
 /// A Lua plugin which may be loaded in the R-SNES emulator
@@ -355,6 +373,13 @@ impl<'gc> picc::FromValue<'gc> for IntervalAction {
 }
 
 impl Plugin {
+    /// How long a single call to lua code may run.
+    #[cfg(not(test))]
+    pub const MAX_RUN_TIME: Duration = Duration::from_secs(5);
+    /// Shorter in the unit tests to avoid slowing down the test suite too much
+    #[cfg(test)]
+    pub const MAX_RUN_TIME: Duration = Duration::from_millis(100);
+
     /// Loads a plugin from the file passed as parameter
     pub fn load_from_file(path: &Path) -> Result<Self, PluginLoadError> {
         let file = fs::File::open(path).map_err(PluginLoadError::OpenError)?;
@@ -388,9 +413,10 @@ impl Plugin {
             })
             .map_err(PluginLoadError::LuaError)?;
 
-        let table = lua
-            .execute::<PluginTable>(&plugin)
-            .map_err(PluginLoadError::PluginTabError)?;
+        let table = Self::execute::<PluginTable>(&mut lua, &plugin).map_err(|e| match e {
+            PluginRunError::Lua(e) => PluginLoadError::PluginTabError(e),
+            PluginRunError::TimedOut => PluginLoadError::TimedOut,
+        })?;
 
         Ok(Self {
             lua,
@@ -400,6 +426,15 @@ impl Plugin {
             next_real_interval_instant: None,
             real_interval_origin: None,
         })
+    }
+
+    /// The name to show for this plugin: its file name
+    pub fn name(&self) -> String {
+        self.path
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "<in-memory plugin>".to_owned())
     }
 
     /// Build a [`PluginPermRequest`] for this plugin
@@ -412,22 +447,22 @@ impl Plugin {
     }
 
     /// Run the exit action registered in the plugin table
-    pub fn run_exit(&mut self) -> Result<(), picc::ExternError> {
+    pub fn run_exit(&mut self) -> Result<(), PluginRunError> {
         Self::run_option_lua(&mut self.lua, &self.table.exit)
     }
 
     /// Run the init action registered in the plugin table
-    pub fn run_init(&mut self) -> Result<(), picc::ExternError> {
+    pub fn run_init(&mut self) -> Result<(), PluginRunError> {
         Self::run_option_lua(&mut self.lua, &self.table.init)
     }
 
     /// Run the default action registered in the plugin table
-    pub fn run_default(&mut self) -> Result<(), picc::ExternError> {
+    pub fn run_default(&mut self) -> Result<(), PluginRunError> {
         Self::run_option_lua(&mut self.lua, &self.table.actions.default)
     }
 
     /// Run the default action registered in the plugin table
-    pub fn run_on_instr(&mut self, opcode: u8, addr: SnesAddress) -> Result<(), picc::ExternError> {
+    pub fn run_on_instr(&mut self, opcode: u8, addr: SnesAddress) -> Result<(), PluginRunError> {
         Self::run_option_lua_with_args(
             &mut self.lua,
             &self.table.autoactions.on_instr,
@@ -438,7 +473,7 @@ impl Plugin {
     /// Run the on_interval action registered in the plugin table, if any,
     /// passing it the amount of *emulated* time (in seconds, since
     /// `master_cycles` == 0)
-    pub fn run_on_interval(&mut self, elapsed_seconds: f64) -> Result<(), picc::ExternError> {
+    pub fn run_on_interval(&mut self, elapsed_seconds: f64) -> Result<(), PluginRunError> {
         let Some(interval_action) = self.table.autoactions.on_interval.as_ref() else {
             return Ok(());
         };
@@ -447,7 +482,7 @@ impl Plugin {
 
     /// Run the on_real_interval action registered in the plugin table,
     /// if any, passing it the amount of *real* (wall-clock) time
-    pub fn run_on_real_interval(&mut self, elapsed_seconds: f64) -> Result<(), picc::ExternError> {
+    pub fn run_on_real_interval(&mut self, elapsed_seconds: f64) -> Result<(), PluginRunError> {
         let Some(interval_action) = self.table.autoactions.on_real_interval.as_ref() else {
             return Ok(());
         };
@@ -456,10 +491,7 @@ impl Plugin {
 
     /// Run an Option-wrapped stashed lua function, returning Ok(())
     /// in case there was None
-    pub fn run_option_lua<F>(
-        lua: &mut picc::Lua,
-        stashed: &Option<F>,
-    ) -> Result<(), picc::ExternError>
+    pub fn run_option_lua<F>(lua: &mut picc::Lua, stashed: &Option<F>) -> Result<(), PluginRunError>
     where
         F: for<'gc> picc::stash::Fetchable<Fetched<'gc>: Into<picc::Function<'gc>>>,
     {
@@ -475,7 +507,7 @@ impl Plugin {
         lua: &mut picc::Lua,
         stashed: &Option<F>,
         args: A,
-    ) -> Result<(), picc::ExternError>
+    ) -> Result<(), PluginRunError>
     where
         F: for<'gc> picc::stash::Fetchable<Fetched<'gc>: Into<picc::Function<'gc>>>,
         A: for<'gc> picc::IntoMultiValue<'gc>,
@@ -487,7 +519,7 @@ impl Plugin {
     }
 
     /// Runs a stashed lua function with no arguments
-    pub fn run_lua<F, R>(lua: &mut picc::Lua, stashed: &F) -> Result<R, picc::ExternError>
+    pub fn run_lua<F, R>(lua: &mut picc::Lua, stashed: &F) -> Result<R, PluginRunError>
     where
         F: for<'gc> picc::stash::Fetchable<Fetched<'gc>: Into<picc::Function<'gc>>>,
         R: for<'gc> picc::FromMultiValue<'gc>,
@@ -500,7 +532,7 @@ impl Plugin {
         lua: &mut picc::Lua,
         stashed: &F,
         args: A,
-    ) -> Result<R, picc::ExternError>
+    ) -> Result<R, PluginRunError>
     where
         F: for<'gc> picc::stash::Fetchable<Fetched<'gc>: Into<picc::Function<'gc>>>,
         R: for<'gc> picc::FromMultiValue<'gc>,
@@ -513,7 +545,32 @@ impl Plugin {
             ctx.stash(ex)
         });
 
-        lua.execute(&ex)
+        Self::execute(lua, &ex)
+    }
+
+    /// Runs an executor to completion and takes its result, like
+    /// [`picc::Lua::execute`], but gives up after [`Self::MAX_RUN_TIME`]
+    fn execute<R>(lua: &mut picc::Lua, ex: &picc::StashedExecutor) -> Result<R, PluginRunError>
+    where
+        R: for<'gc> picc::FromMultiValue<'gc>,
+    {
+        const FUEL_PER_STEP: i32 = 4096;
+
+        let start = Instant::now();
+        loop {
+            let mut fuel = picc::Fuel::with(FUEL_PER_STEP);
+            let finished = lua
+                .enter(|ctx| ctx.fetch(ex).step(ctx, &mut fuel))
+                .map_err(|e| picc::ExternError::from(picc::error::RuntimeError::new(e)))?;
+            if finished {
+                break;
+            }
+            if start.elapsed() > Self::MAX_RUN_TIME {
+                return Err(PluginRunError::TimedOut);
+            }
+        }
+
+        Ok(lua.try_enter(|ctx| ctx.fetch(ex).take_result::<R>(ctx)?)?)
     }
 }
 
@@ -525,9 +582,29 @@ impl std::fmt::Display for PluginLoadError {
             PluginLoadError::ReadError(e) => write!(f, "failed to read plugin file: {e}"),
             PluginLoadError::LuaError(e) => write!(f, "lua error while loading plugin: {e}"),
             PluginLoadError::PluginTabError(e) => write!(f, "error reading plugin table: {e}"),
+            PluginLoadError::TimedOut => write!(
+                f,
+                "the plugin file ran for more than {} seconds",
+                Plugin::MAX_RUN_TIME.as_secs()
+            ),
         }
     }
 }
+
+impl std::fmt::Display for PluginRunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            PluginRunError::Lua(e) => write!(f, "{e}"),
+            PluginRunError::TimedOut => write!(
+                f,
+                "it ran for more than {} seconds without finishing",
+                Plugin::MAX_RUN_TIME.as_secs()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PluginRunError {}
 
 impl std::error::Error for PluginLoadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
@@ -569,6 +646,44 @@ mod tests {
             plugin.table.perms.is_none(),
             "empty perm table gives 0 permission"
         );
+    }
+
+    #[test]
+    fn test_endless_loop_in_the_file_times_out() {
+        let plugin = Plugin::load_from_raw(b"while true do end", None);
+        assert!(matches!(plugin, Err(PluginLoadError::TimedOut)));
+    }
+
+    #[test]
+    fn test_endless_loop_in_a_function_times_out() {
+        let mut plugin =
+            Plugin::load_from_raw(b"return { init = function() while true do end end }", None)
+                .unwrap();
+        assert!(matches!(plugin.run_init(), Err(PluginRunError::TimedOut)));
+    }
+
+    #[test]
+    fn test_long_call_below_the_limit_finishes() {
+        // needs many steps, but far less than the time limit
+        let mut plugin = Plugin::load_from_raw(
+            b"return { init = function() for i = 1, 5000 do n = i end end }",
+            None,
+        )
+        .unwrap();
+        plugin.run_init().unwrap();
+        plugin.lua.enter(|ctx| {
+            assert!(matches!(
+                ctx.get_global_value("n"),
+                piccolo::Value::Integer(5000)
+            ));
+        });
+    }
+
+    #[test]
+    fn test_name_is_the_file_name() {
+        let load = |path| Plugin::load_from_raw(b"return {}", path).unwrap();
+        assert_eq!(load(Some("dir/cheat.lua".into())).name(), "cheat.lua");
+        assert_eq!(load(None).name(), "<in-memory plugin>");
     }
 
     #[test]
