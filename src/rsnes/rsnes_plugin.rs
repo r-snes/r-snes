@@ -17,6 +17,7 @@ use plugins::perm_tree::filesystem::FileReadWriteOptions;
 use plugins::permission::Permission;
 use plugins::permission::helpers::AllOr;
 use plugins::plugin::Plugin;
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -33,6 +34,7 @@ impl RSnesCore {
     /// in the Plugin parameter, taking into account the
     /// permission table of the plugin
     pub fn inject_into_lua(emu: &Rc<RefCell<Self>>, plugin: &mut Plugin) {
+        let held = plugin.held_buttons.clone();
         plugin.lua.load_core();
         plugin.lua.enter(|ctx| {
             let rsnes = Table::new(&ctx);
@@ -45,7 +47,7 @@ impl RSnesCore {
                 rsnes.set_field(ctx, "ppu", Self::create_ppu_table(ctx, emu));
             }
             if plugin.table.perms.internal.input {
-                rsnes.set_field(ctx, "input", Self::create_input_table(ctx, emu));
+                rsnes.set_field(ctx, "input", Self::create_input_table(ctx, emu, &held));
             }
             if !plugin.table.perms.internal.bus.is_none() {
                 rsnes.set_field(
@@ -152,12 +154,17 @@ impl RSnesCore {
         ret
     }
 
-    fn create_input_table<'gc>(ctx: Context<'gc>, emu: &Rc<RefCell<Self>>) -> Table<'gc> {
+    fn create_input_table<'gc>(
+        ctx: Context<'gc>,
+        emu: &Rc<RefCell<Self>>,
+        held: &Rc<Cell<u16>>,
+    ) -> Table<'gc> {
         let ret = Table::new(ctx.mutation());
 
         macro_rules! create_press_release {
             ( $key:tt, $button:expr ) => {
                 let clone = emu.clone();
+                let held_clone = held.clone();
                 ret.set_field(
                     ctx,
                     concat!("press_", $key),
@@ -165,11 +172,13 @@ impl RSnesCore {
                         let mut emu = clone.borrow_mut();
 
                         emu.joypads[0].set($button, true);
+                        held_clone.set(held_clone.get() | $button.mask());
                         Ok(piccolo::CallbackReturn::Return)
                     }),
                 );
 
                 let clone = emu.clone();
+                let held_clone = held.clone();
                 ret.set_field(
                     ctx,
                     concat!("release_", $key),
@@ -177,6 +186,7 @@ impl RSnesCore {
                         let mut emu = clone.borrow_mut();
 
                         emu.joypads[0].set($button, false);
+                        held_clone.set(held_clone.get() & !$button.mask());
                         Ok(piccolo::CallbackReturn::Return)
                     }),
                 );

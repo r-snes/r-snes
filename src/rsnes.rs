@@ -42,6 +42,12 @@ impl JoypadState {
         }
     }
 
+    /// Releases several buttons at once, given in a JOY1 layout.
+    #[cfg(feature = "plugins")]
+    pub fn release(&mut self, buttons: u16) {
+        self.0 &= !buttons;
+    }
+
     /// Raw bits in a JOY1 layout.
     pub fn bits(self) -> u16 {
         self.0
@@ -410,7 +416,7 @@ impl RSnesEmu {
     pub fn unload_plugin(&mut self) -> Result<(), PluginStoppedError> {
         let exit = self.plugin.as_mut().map_or(Ok(()), Plugin::run_exit);
         self.stop_plugin_on_error(exit)?;
-        self.plugin = None;
+        self.drop_plugin();
         Ok(())
     }
 
@@ -429,9 +435,17 @@ impl RSnesEmu {
         result: Result<(), PluginRunError>,
     ) -> Result<(), PluginStoppedError> {
         result.map_err(|error| PluginStoppedError {
-            name: self.plugin.take().map(|plugin| plugin.name()).unwrap_or_default(),
+            name: self.drop_plugin().map(|plugin| plugin.name()).unwrap_or_default(),
             error,
         })
+    }
+
+    /// Takes the plugin out, releasing the buttons it was pressing.
+    #[cfg(feature = "plugins")]
+    fn drop_plugin(&mut self) -> Option<Plugin> {
+        let plugin = self.plugin.take()?;
+        self.core.borrow_mut().joypads[0].release(plugin.held_buttons.get());
+        Some(plugin)
     }
 
     /// The console, to read it.
@@ -630,6 +644,34 @@ mod tests {
             assert!(emu.plugin_mut().is_none(), "{source}");
             emu.update().expect("the game goes on without the plugin");
         }
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn test_unloading_releases_only_the_buttons_of_the_plugin() {
+        use crate::gui::SnesButton;
+
+        let (mut emu, plugin) = emu_and_plugin(
+            "return {
+                permissions = { internal = { 'input' } },
+                init = function()
+                    rsnes.input.press_a()
+                    rsnes.input.press_left()
+                    rsnes.input.release_left()
+                end,
+            }",
+        );
+        emu.load_plugin(plugin).unwrap();
+        // The player holds left and start.
+        emu.core_mut().joypads[0].set(SnesButton::Left, true);
+        emu.core_mut().joypads[0].set(SnesButton::Start, true);
+
+        emu.unload_plugin().unwrap();
+
+        assert_eq!(
+            emu.core().joypads[0].bits(),
+            SnesButton::Left.mask() | SnesButton::Start.mask()
+        );
     }
 
     #[test]

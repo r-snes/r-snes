@@ -8,8 +8,10 @@ pub mod gui;
 use crate::perm_tree::{PermTreeNode, RSnesPermissions};
 use crate::plugin::gui::PluginPermRequest;
 
+use std::cell::Cell;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use common::snes_address::SnesAddress;
@@ -79,6 +81,10 @@ pub struct Plugin {
     /// emulated-time interval counts from `master_cycles == 0`. `None`
     /// until the first `update()` call sets it.
     pub real_interval_origin: Option<std::time::Instant>,
+
+    /// Controller buttons the plugin is pressing (JOY1 layout), to release
+    /// them when it is unloaded. Shared with the lua input functions.
+    pub held_buttons: Rc<Cell<u16>>,
 }
 
 /// The data described in the lua table returned by
@@ -425,6 +431,7 @@ impl Plugin {
             next_interval_master_cycle: None,
             next_real_interval_instant: None,
             real_interval_origin: None,
+            held_buttons: Rc::default(),
         })
     }
 
