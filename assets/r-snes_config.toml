@@ -11,3 +11,7 @@
 [general]
 # Available values: "navbar", "perm_request", "error_popup", "rom_info", "save_state", "config_info" (all enabled by default)
 pause_when = ["navbar", "perm_request", "error_popup", "rom_info", "save_state", "config_info"]
+
+# How far the analog stick has to be pushed before it counts as a D-pad
+# direction, in percent of its full range. Accepts whole numbers from 0 to 100.
+joystick_deadzone = 40
