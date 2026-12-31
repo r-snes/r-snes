@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use egui_sdl2::canvas::EguiCanvas;
 use egui_sdl2::{egui, sdl2};
+#[cfg(not(tarpaulin_include))]
+use enumset::EnumSet;
 use sdl2::audio::{AudioQueue as SdlAudioQueue, AudioSpecDesired as SdlAudioSpecDesired};
 use sdl2::controller::GameController as SdlGameController;
 use sdl2::event::{Event as SdlEvent, WindowEvent as SdlWindowEvent};
@@ -751,6 +753,11 @@ impl Gui {
         // Run commands outside the egui pass: some open blocking file dialogs.
         for cmd in commands {
             self.execute(cmd, &data, &mut events);
+        }
+
+        // After the frame's presses, so that nothing stays held.
+        if std::mem::take(&mut self.state.release_buttons) {
+            input::release_buttons(EnumSet::all(), &mut events);
         }
 
         events

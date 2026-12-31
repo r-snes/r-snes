@@ -138,8 +138,7 @@ impl Pads {
         let Some(player) = self.pads.remove(index).player else {
             return;
         };
-        let buttons = PlayerInput::BUTTONS.into_iter();
-        events.extend(buttons.map(|button| RSnesEvent::ButtonUp(player, button)));
+        release_buttons(player.into(), events);
         if let Some(pad) = self.pads.iter_mut().find(|pad| pad.player.is_none()) {
             pad.player = Some(player);
         }
@@ -285,6 +284,14 @@ pub fn route(
             buttons = inputs.buttons_of(bare);
         }
         events.extend(buttons.into_iter().map(|b| RSnesEvent::ButtonDown(player, b)));
+    }
+}
+
+/// Releases every SNES button of `players`, held or not.
+pub fn release_buttons(players: EnumSet<Player>, events: &mut Vec<RSnesEvent>) {
+    for player in players {
+        let buttons = PlayerInput::BUTTONS.into_iter();
+        events.extend(buttons.map(|button| RSnesEvent::ButtonUp(player, button)));
     }
 }
 
@@ -828,6 +835,19 @@ mod tests {
         assert_eq!(pads.add(6), None);
         // A controller announced twice keeps its player.
         assert_eq!(pads.add(1), Some(Player::Two));
+    }
+
+    #[test]
+    fn test_release_buttons_releases_every_button_of_the_players() {
+        let mut events = Vec::new();
+        release_buttons(EnumSet::all(), &mut events);
+
+        assert_eq!(events.len(), 2 * PlayerInput::BUTTONS.len());
+        for player in EnumSet::<Player>::all() {
+            for button in PlayerInput::BUTTONS {
+                assert!(events.contains(&RSnesEvent::ButtonUp(player, button)));
+            }
+        }
     }
 
     #[test]
