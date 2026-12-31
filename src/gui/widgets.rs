@@ -1398,7 +1398,7 @@ mod tests {
         texts
             .iter()
             .map(|text| {
-                *harness.state_mut() = Some(Notification::new((*text).to_owned()));
+                *harness.state_mut() = Some(Notification::new((*text).to_owned(), 1.0));
                 harness.run();
                 harness
                     .ctx
@@ -1437,7 +1437,7 @@ mod tests {
     #[test]
     fn an_expired_notification_is_removed() {
         let mut harness = notification_harness(GAME_AREA);
-        let mut old = Notification::new("Saved to slot 1".into());
+        let mut old = Notification::new("Saved to slot 1".into(), 1.0);
         old.shown_at -= Notification::DURATION;
         *harness.state_mut() = Some(old);
 

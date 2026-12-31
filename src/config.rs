@@ -34,7 +34,7 @@ impl LoadedConfig {
 }
 
 #[derive(Default, Deserialize)]
-#[cfg_attr(test, derive(PartialEq, Eq, Debug))]
+#[cfg_attr(test, derive(PartialEq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct RSnesConfig {
     /// simpler general options
@@ -42,17 +42,38 @@ pub struct RSnesConfig {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(PartialEq, Eq, Debug))]
+#[cfg_attr(test, derive(PartialEq, Debug))]
 #[serde(deny_unknown_fields, default)]
 pub struct GeneralConfig {
     #[serde(default = "gui_context_default_values")]
     pub pause_when: EnumSet<GuiContext>,
+
+    /// How long notifications stay on screen, as a multiple of their default
+    /// duration: 2.0 keeps them twice as long, 0.5 half as long.
+    #[serde(deserialize_with = "deserialize_duration_multiplier")]
+    pub notification_duration_multiplier: f32,
 }
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             pause_when: gui_context_default_values(),
+            notification_duration_multiplier: 1.0,
         }
+    }
+}
+
+/// Reads a duration multiplier, which has to be a finite, non-negative number.
+fn deserialize_duration_multiplier<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = f32::deserialize(deserializer)?;
+    if value.is_finite() && value >= 0.0 {
+        Ok(value)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "expected a finite, non-negative number, got {value}"
+        )))
     }
 }
 
@@ -193,6 +214,41 @@ mod test {
             crate::assets::DEFAULT_CONFIG_FILE.contains(current_version),
             "Default config file doesn't contain the current version number ({current_version})"
         )
+    }
+
+    #[test]
+    fn parse_notification_duration_multiplier() {
+        let parse = |src| {
+            toml::de::from_str::<RSnesConfig>(src)
+                .map(|cfg| cfg.general.notification_duration_multiplier)
+        };
+
+        assert_eq!(parse(""), Ok(1.0));
+        assert_eq!(
+            parse("general.notification_duration_multiplier = 2.5"),
+            Ok(2.5)
+        );
+        assert_eq!(
+            parse("general.notification_duration_multiplier = 0.0"),
+            Ok(0.0)
+        );
+        assert_eq!(
+            parse("general.notification_duration_multiplier = 3"),
+            Ok(3.0)
+        );
+    }
+
+    #[test]
+    fn reject_invalid_notification_duration_multiplier() {
+        for value in ["-1.0", "nan", "inf", "\"long\""] {
+            assert!(
+                toml::de::from_str::<RSnesConfig>(&format!(
+                    "general.notification_duration_multiplier = {value}"
+                ))
+                .is_err(),
+                "{value} should be rejected"
+            );
+        }
     }
 
     #[test]

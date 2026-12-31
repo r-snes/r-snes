@@ -130,24 +130,35 @@ impl SaveStatePicker {
 pub struct Notification {
     pub text: String,
     pub shown_at: Instant,
+    /// How long it stays on screen.
+    pub duration: Duration,
     /// Whether it was laid out once, andatory for widget size recomputing.
     pub sized: bool,
 }
 
 impl Notification {
-    /// How long a notification stays on screen.
+    /// How long a notification stays on screen by default, before the
+    /// config's `notification_duration_multiplier` is applied.
     pub const DURATION: Duration = Duration::from_millis(2500);
 
-    pub fn new(text: String) -> Self {
+    /// A notification staying on screen `duration_multiplier` times as long as
+    /// [`Self::DURATION`]. A multiplier too large to be represented makes it
+    /// stay until it is replaced or closed.
+    pub fn new(text: String, duration_multiplier: f32) -> Self {
+        let duration =
+            Duration::try_from_secs_f64(Self::DURATION.as_secs_f64() * duration_multiplier as f64)
+                .unwrap_or(Duration::MAX);
+
         Self {
             text,
             shown_at: Instant::now(),
+            duration,
             sized: false,
         }
     }
 
     pub fn expired(&self) -> bool {
-        self.shown_at.elapsed() >= Self::DURATION
+        self.shown_at.elapsed() >= self.duration
     }
 }
 
@@ -266,7 +277,8 @@ impl GuiState {
     }
 
     pub fn notify(&mut self, msg: impl ToString) {
-        self.notification = Some(Notification::new(msg.to_string()))
+        let multiplier = self.config_load.config.general.notification_duration_multiplier;
+        self.notification = Some(Notification::new(msg.to_string(), multiplier))
     }
 }
 
@@ -386,7 +398,7 @@ mod tests {
     #[test]
     fn a_notification_is_not_an_open_window() {
         let mut state = GuiState {
-            notification: Some(Notification::new("Saved to slot 1".into())),
+            notification: Some(Notification::new("Saved to slot 1".into(), 1.0)),
             ..Default::default()
         };
 
@@ -397,11 +409,46 @@ mod tests {
 
     #[test]
     fn a_notification_expires() {
-        let mut notification = Notification::new("Saved to slot 1".into());
+        let mut notification = Notification::new("Saved to slot 1".into(), 1.0);
         assert!(!notification.expired());
         assert!(!notification.sized);
 
         notification.shown_at = Instant::now() - Notification::DURATION;
         assert!(notification.expired());
+    }
+
+    #[test]
+    fn a_notification_duration_is_scaled_by_its_multiplier() {
+        let mut longer = Notification::new("Saved to slot 1".into(), 2.0);
+        assert_eq!(longer.duration, Notification::DURATION * 2);
+
+        longer.shown_at = Instant::now() - Notification::DURATION;
+        assert!(!longer.expired(), "still shown after the default duration");
+        longer.shown_at = Instant::now() - Notification::DURATION * 2;
+        assert!(longer.expired());
+
+        let shorter = Notification::new("Saved to slot 1".into(), 0.5);
+        assert_eq!(shorter.duration, Notification::DURATION / 2);
+
+        let huge = Notification::new("Saved to slot 1".into(), f32::MAX);
+        assert_eq!(huge.duration, Duration::MAX);
+        assert!(!huge.expired());
+    }
+
+    #[test]
+    fn notify_uses_the_configured_duration_multiplier() {
+        let mut state = GuiState::default();
+        state.notify("Saved to slot 1");
+        assert_eq!(
+            state.notification.as_ref().unwrap().duration,
+            Notification::DURATION
+        );
+
+        state.config_load.config.general.notification_duration_multiplier = 3.0;
+        state.notify("Saved to slot 2");
+        assert_eq!(
+            state.notification.as_ref().unwrap().duration,
+            Notification::DURATION * 3
+        );
     }
 }

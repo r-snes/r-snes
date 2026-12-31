@@ -11,3 +11,8 @@
 [general]
 # Available values: "navbar", "perm_request", "error_popup", "rom_info", "save_state", "config_info" (all enabled by default)
 pause_when = ["navbar", "perm_request", "error_popup", "rom_info", "save_state", "config_info"]
+
+# How long notifications (e.g. "Saved to slot 1") stay on screen, as a multiple
+# of their default duration: 2.0 keeps them twice as long, 0.5 half as long.
+# Any non-negative number is accepted.
+notification_duration_multiplier = 1.0
