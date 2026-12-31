@@ -46,6 +46,10 @@ Buttons are mapped by position, so the layout matches the original SNES controll
 | Pause / resume | `P` | Emulation > Pause |
 | Reset the console | `Ctrl+R` | Emulation > Reset |
 | Run the plugin's action | `R` | Emulation > Run plugin action |
+| Save the state of the game | `F2` | Emulation > Save state |
+| Load the latest saved state | `F3` | Emulation > Load latest state |
+| Undo the last load | `Ctrl+F3` | Emulation > Undo load |
+| Choose a save state | `F4` | Emulation > Save states… |
 | Show ROM information | `F1` | View > ROM information |
 | Open the settings | `Ctrl+,` | Settings |
 | Reload the configuration file | `Ctrl+T` | Settings > About > Reload |
