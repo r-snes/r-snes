@@ -295,6 +295,7 @@ impl GuiState {
         };
         settings.saved = settings.draft.clone();
         self.config_load.config = settings.draft.clone();
+        self.release_buttons = true;
         match write_config(self.config_load.path.as_ref(), &self.config_load.config) {
             Ok(()) => {
                 self.config_load.error = None;
@@ -555,6 +556,19 @@ mod tests {
         assert!(!state.release_buttons, "nothing is held at startup");
 
         state.reload_config();
+        assert!(state.release_buttons);
+    }
+
+    #[test]
+    fn test_saving_the_settings_releases_the_buttons() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut state = GuiState::new(LoadedConfig {
+            path: Some(folder.path().join("r-snes_config.toml")),
+            ..Default::default()
+        });
+        state.settings = Some(SettingsPage::new(RSnesConfig::default()));
+
+        state.save_settings();
         assert!(state.release_buttons);
     }
 
