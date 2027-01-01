@@ -13,6 +13,8 @@ mod audio;
 mod config;
 mod dma;
 mod gui;
+#[cfg(feature = "headless")]
+mod headless;
 mod rsnes;
 mod save_state;
 
@@ -443,6 +445,13 @@ struct Cli {
     /// Use together with `-c` to check a config file for correctness
     #[cfg_attr(feature = "cli", arg(long, default_value_t = false))]
     pub verify_config: bool,
+
+    /// Runs the commands of SCRIPT (`-` for stdin) without opening a
+    /// window, then exits. Needs a ROM. See the "Headless mode" page of
+    /// the book.
+    #[cfg(feature = "headless")]
+    #[cfg_attr(feature = "cli", arg(long, value_name = "SCRIPT", requires = "rom"))]
+    pub headless: Option<PathBuf>,
 }
 
 // Special handling for the default of Cli's `config_file` field:
@@ -532,18 +541,33 @@ fn main() -> Result<(), String> {
         None => None,
     };
 
+    #[cfg(feature = "plugins")]
+    let plugin = match cli
+        .load_plugin_noconfirm
+        .as_ref()
+        .map(|path| (path, Plugin::load_from_file(path)))
+    {
+        Some((path, Err(e))) => {
+            log::error!("Error loading plugin provided from CLI path {path:?}: {e}");
+            std::process::exit(1);
+        }
+        Some((_, Ok(p))) => Some(p),
+        None => None,
+    };
+
+    #[cfg(feature = "headless")]
+    if let Some(script) = cli.headless {
+        // clap only accepts `--headless` with a ROM
+        let core = emu.expect("--headless requires a ROM");
+        let emu = cfg_select! {
+            feature = "plugins" => RSnesEmu::new_with_plugin(core, plugin).map_err(|e| e.to_string())?,
+            _ => RSnesEmu::new(core),
+        };
+        return headless::run(emu, &script).map_err(|e| e.to_string());
+    }
+
     cfg_select! {
-        feature = "plugins" => {
-            let plugin = match cli.load_plugin_noconfirm.as_ref().map(|path| (path, Plugin::load_from_file(path))) {
-                Some((path, Err(e))) => {
-                    log::error!("Error loading plugin provided from CLI path {path:?}: {e}");
-                    std::process::exit(1);
-                }
-                Some((_, Ok(p))) => Some(p),
-                None => None,
-            };
-            gui_loop(emu, config, plugin)
-        },
+        feature = "plugins" => gui_loop(emu, config, plugin),
         _ => gui_loop(emu, config),
     }
 }

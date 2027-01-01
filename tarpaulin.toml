@@ -2,5 +2,7 @@
 name = "tarpaulin"
 manifest-path = "./Cargo.toml"
 workspace = true
+# Also builds and tests the headless mode (src/headless.rs).
+features = "headless"
 fail-under = 80.0
 exclude-files = ["*/tests/*", "*/main.rs"]

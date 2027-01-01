@@ -4,6 +4,7 @@ use crate::bus::AccessSpeed;
 use crate::constants::WRAM_SIZE;
 
 use common::snes_address::SnesAddress;
+use std::ops::Range;
 
 /// WRAM (Work RAM) - 128 KiB (2 full banks)
 ///
@@ -20,12 +21,18 @@ pub struct Wram {
     /// Raw WRAM contents: bank 0x7E followed by bank 0x7F
     #[serde(with = "common::serde_arrays::boxed_array")]
     pub data: Box<[u8; WRAM_SIZE]>,
+    /// Offsets written by [`Wram::write`] since this field was last reset,
+    /// so a tool watching memory checks only those bytes instead of
+    /// comparing the whole WRAM every cycle. Not part of a save state.
+    #[serde(skip)]
+    pub written: Range<usize>,
 }
 
 impl Default for Wram {
     fn default() -> Self {
         Self {
             data: Box::new([0; WRAM_SIZE]),
+            written: 0..0,
         }
     }
 }
@@ -83,6 +90,11 @@ impl Wram {
         let offset = Self::to_offset(addr);
         if offset < self.data.len() {
             self.data[offset] = value;
+            self.written = if self.written.is_empty() {
+                offset..offset + 1
+            } else {
+                self.written.start.min(offset)..self.written.end.max(offset + 1)
+            };
         } else {
             // Shouldn't come here, panics just in case
             Self::panic_invalid_addr(addr);
@@ -171,5 +183,19 @@ mod tests {
 
         wram.write(second_bank_end, 0x45);
         assert_eq!(wram.read(second_bank_end).0, 0x45);
+    }
+
+    #[test]
+    fn test_written_spans_every_write() {
+        let mut wram = Wram::default();
+        assert!(wram.written.is_empty());
+
+        wram.write(snes_addr!(0x7E:0x0010), 0x01);
+        assert_eq!(wram.written, 0x10..0x11);
+
+        // A mirror of bank 7E and bank 7F both widen the range.
+        wram.write(snes_addr!(0x00:0x0004), 0x01);
+        wram.write(snes_addr!(0x7F:0x0000), 0x01);
+        assert_eq!(wram.written, 0x04..0x10001);
     }
 }

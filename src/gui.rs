@@ -110,6 +110,23 @@ impl SnesButton {
     pub fn mask(self) -> u16 {
         1 << self as u16
     }
+
+    /// Every button with its lowercase name, as headless scripts write it.
+    #[cfg(feature = "headless")]
+    pub const NAMES: [(&str, Self); 12] = [
+        ("a", Self::A),
+        ("b", Self::B),
+        ("x", Self::X),
+        ("y", Self::Y),
+        ("l", Self::L),
+        ("r", Self::R),
+        ("up", Self::Up),
+        ("down", Self::Down),
+        ("left", Self::Left),
+        ("right", Self::Right),
+        ("start", Self::Start),
+        ("select", Self::Select),
+    ];
 }
 
 /// Latched state of the left analog stick's four cardinal directions,
