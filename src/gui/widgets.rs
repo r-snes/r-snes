@@ -1,16 +1,14 @@
-pub mod config;
+pub mod settings;
 
+use std::error::Error;
 use std::time::SystemTime;
-use std::{error::Error, io::ErrorKind::NotFound};
 
 use bus::cartridge::header::RomHeader;
-use egui_sdl2::egui::{self, RichText, Vec2};
+use egui_sdl2::egui::{self, RichText};
 use ppu::constants::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
-use crate::gui::show_os_string::show_os_string;
-use crate::gui::widgets::config::{ConfigUi, ConfigUiAction};
+use crate::rsnes::RomInfo;
 use crate::save_state::slots::MAX_NAME_LENGTH;
-use crate::{config::ConfigLoadError, rsnes::RomInfo};
 
 use super::command::Command;
 use super::state::{
@@ -47,6 +45,7 @@ pub fn menu_bar(
         }
     };
 
+    let mut open_settings = false;
     let panel = egui::Panel::top("menu_bar")
         .show_separator_line(false)
         .show(ui, |ui| {
@@ -90,30 +89,7 @@ pub fn menu_bar(
                     );
                 });
 
-                ui.menu_button("Config", |ui| {
-                    item(
-                        ui,
-                        Command::ReloadConfig,
-                        "Reload configuration file",
-                        false,
-                    );
-                    let verb = if state.config_ui.is_some() {
-                        "Hide"
-                    } else {
-                        "Show"
-                    };
-                    let info = if state.config_load.error.is_some() {
-                        "errors"
-                    } else {
-                        "info"
-                    };
-                    item(
-                        ui,
-                        Command::ToggleConfigErrors,
-                        &format!("{verb} config {info}"),
-                        false,
-                    );
-                });
+                open_settings = settings_button(ui, state);
 
                 if data.paused {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -123,7 +99,23 @@ pub fn menu_bar(
             });
         });
 
+    if open_settings {
+        commands.push(Command::ToggleSettings);
+    }
     panel.response.rect.bottom()
+}
+
+/// The Settings entry of the menu bar: opens the settings page directly.
+/// Orange while the configuration file has a problem. Returns whether it
+/// was clicked.
+fn settings_button(ui: &mut egui::Ui, state: &GuiState) -> bool {
+    let mut text = RichText::new("Settings");
+    if state.config_load.problem().is_some() {
+        text = text.color(ui.visuals().warn_fg_color);
+    }
+    let button = egui::Button::new(text).selected(state.settings.is_some());
+    let response = ui.add(button);
+    response.clicked()
 }
 
 /// Decodes a SNES header size exponent into KiB. `0` means "none".
@@ -135,6 +127,10 @@ fn decode_size_kb(exponent: u8) -> Option<usize> {
     }
 }
 
+/// Width of the ROM information window at least, so its centered title stays
+/// clear of the close button when the information is narrow.
+const ROM_INFO_MIN_WIDTH: f32 = 220.0;
+
 /// ROM information overlay. Toggled with F1.
 pub fn rom_info(ctx: &egui::Context, area: egui::Rect, open: &mut bool, info: Option<&RomInfo>) {
     egui::Window::new("ROM Information")
@@ -145,6 +141,7 @@ pub fn rom_info(ctx: &egui::Context, area: egui::Rect, open: &mut bool, info: Op
         .vscroll(true)
         .hscroll(true)
         .show(ctx, |ui| {
+            ui.set_min_width(ROM_INFO_MIN_WIDTH);
             let Some(info) = info else {
                 ui.centered_and_justified(|ui| {
                     ui.label("No ROM loaded.");
@@ -781,97 +778,6 @@ pub fn notification(
         });
 }
 
-pub fn config_error_box(
-    ctx: &egui::Context,
-    area: egui::Rect,
-    config_ui: Option<&mut ConfigUi>,
-    config_err: &Option<ConfigLoadError>,
-) {
-    let Some(config_ui) = config_ui else {
-        return;
-    };
-    let mut action_button = |ui: &mut egui::Ui, msg, action| {
-        if ui.button(msg).clicked() {
-            config_ui.action = Some(action);
-        }
-    };
-
-    let window = egui::Window::new("Config file errors")
-        .constrain_to(area)
-        .resizable(true)
-        .collapsible(false)
-        .vscroll(true);
-
-    match config_err {
-        None => {
-            let mut open = true;
-            window
-                .default_width(200.0)
-                .default_height(40.0)
-                .open(&mut open)
-                .show(ctx, |ui| {
-                    ui.label("Config file OK!");
-                    ui.horizontal(|ui| {
-                        action_button(ui, "Open config file", ConfigUiAction::OpenConfigFile);
-                        action_button(ui, "Reload config", ConfigUiAction::Reload);
-                    });
-                });
-            if !open {
-                config_ui.action = Some(ConfigUiAction::Close)
-            }
-        }
-        Some(error) => {
-            window
-                .default_width(400.0)
-                .default_height(300.0)
-                .show(ctx, |ui| {
-                    ui.label("Error loading the R-SNES configuration file");
-                    match error {
-                        ConfigLoadError::NoConfigPath => {
-                            ui.label("We don't even know where to look for a config file on your system");
-                            action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                        }
-                        ConfigLoadError::IoError(io_err, path) if matches!(io_err.kind(), NotFound) => {
-                            ui.horizontal(|ui| {
-                                ui.style_mut().spacing.item_spacing = Vec2::splat(4.0);
-                                ui.label("It seems like you have no config file at ");
-                                show_os_string(ui, path.as_os_str());
-                            });
-                            ui.label("Using the default config for now, please create an empty file at that path to silence this error");
-                            ui.horizontal(|ui| {
-                                action_button(ui, "Retry loading config", ConfigUiAction::Reload);
-                                action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                                action_button(ui, "Create empty config file", ConfigUiAction::CreateEmptyConfig);
-                                action_button(ui, "Create default config file", ConfigUiAction::CreateDefaultConfig);
-                            });
-                        }
-                        ConfigLoadError::IoError(io_err, _) => {
-                            ui.label(io_err.to_string());
-                            ui.horizontal(|ui| {
-                                action_button(ui, "Retry loading config", ConfigUiAction::Reload);
-                                action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                            });
-                        }
-                        ConfigLoadError::TomlError(toml_err, path) => {
-                            ui.horizontal(|ui| {
-                                ui.style_mut().spacing.item_spacing = Vec2::splat(4.0);
-                                ui.label("Your config file at ");
-                                show_os_string(ui, path.as_os_str());
-                                ui.label("isn't a valid R-SNES configuration file, see the error below:");
-                            });
-                            ui.code(toml_err.to_string());
-                            ui.horizontal(|ui| {
-                                action_button(ui, "Retry loading config", ConfigUiAction::Reload);
-                                action_button(ui, "Ignore and run default config for now", ConfigUiAction::Close);
-                                action_button(ui, "Open config file", ConfigUiAction::OpenConfigFile);
-                            });
-                        }
-                    }
-                });
-        }
-    }
-}
-
 /// Recursively show errors and their sources
 fn show_error(ui: &mut egui::Ui, err: &dyn Error) {
     ui.label(err.to_string());
@@ -998,6 +904,13 @@ mod tests {
     }
 
     // ---- Menu bar ----
+
+    #[test]
+    fn test_the_menu_bar_opens_the_settings_directly() {
+        let mut harness = menu_harness(false);
+        click(&mut harness, "Settings");
+        assert_eq!(harness.state().commands, [Command::ToggleSettings]);
+    }
 
     #[test]
     fn the_menu_opens_the_save_state_window() {
@@ -1446,5 +1359,32 @@ mod tests {
 
         assert!(harness.state().is_none());
         assert!(harness.query_by_label("Saved to slot 1").is_none());
+    }
+
+    #[test]
+    fn test_the_rom_info_title_stays_clear_of_the_close_button() {
+        use crate::save_state::test_utils::test_rom;
+        use crate::test_utils::make_rsnes_from;
+
+        let info = make_rsnes_from(&test_rom()).rom_info();
+        let harness = egui_kittest::Harness::builder()
+            .with_size(crate::gui::Gui::START_GAME_AREA)
+            .build_ui_state(
+                |ui, open: &mut bool| {
+                    rom_info(ui.ctx(), ui.ctx().content_rect(), open, Some(&info));
+                },
+                true,
+            );
+
+        // The title is centered in the window.
+        let font = egui::TextStyle::Heading.resolve(&harness.ctx.global_style());
+        let title = harness.ctx.fonts_mut(|fonts| {
+            fonts.layout_no_wrap("ROM Information".to_owned(), font, egui::Color32::WHITE)
+        });
+        let window = harness.get_by_label("ROM Information").rect();
+        let title_right = window.center().x + title.size().x / 2.0;
+        let close = harness.get_by_label("Close window").rect();
+        let gap = close.left() - title_right;
+        assert!(gap >= 16.0, "{gap}");
     }
 }
