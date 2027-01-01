@@ -14,6 +14,9 @@ pub const SCREEN_HEIGHT: usize = 224;
 /// Framebuffer height: each screen line is 2 half-lines, for interlace.
 pub const FRAMEBUFFER_HEIGHT: usize = SCREEN_HEIGHT * 2;
 
+/// Dot where pixel 0 is output (pixel x is output at dot 22 + x).
+pub const FIRST_PIXEL_DOT: u16 = 22;
+
 /// Master cycles per scanline (NTSC).
 pub const MASTER_CYCLES_PER_SCANLINE: u32 = 1364;
 /// Master cycles in the short scanline.

@@ -879,7 +879,7 @@ impl Io {
         self.open_bus = match addr.bank {
             0x00..=0x3F | 0x80..=0xBF => match addr.addr {
                 0x2000..0x2100 => self.open_bus,
-                0x2100..0x2140 => ppu.read(addr.addr, self.open_bus),
+                PPU::FIRST_REGISTER..=PPU::LAST_REGISTER => ppu.read(addr.addr, self.open_bus),
                 0x2140..0x4380 => self.read_cpu(addr, wram, apu),
                 0x4380..0x6000 => self.open_bus,
 
@@ -908,7 +908,7 @@ impl Io {
         match addr.bank {
             0x00..=0x3F | 0x80..=0xBF => match addr.addr {
                 0x2000..0x2100 => {}
-                0x2100..0x2140 => ppu.write(addr.addr, value),
+                PPU::FIRST_REGISTER..=PPU::LAST_REGISTER => ppu.write(addr.addr, value),
                 0x2140..0x4380 => self.write_cpu(value, addr, wram, apu),
                 0x4380..0x6000 => {}
 

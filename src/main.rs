@@ -547,7 +547,7 @@ fn main() -> Result<(), String> {
                 None => None,
             };
             gui_loop(emu, config, plugin)
-        },
+        }
         _ => gui_loop(emu, config),
     }
 }

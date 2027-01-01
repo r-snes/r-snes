@@ -14,10 +14,11 @@
 
 use crate::ppu::PPU;
 use crate::rendering::renderer::{BgParams, BitDepth, Layer, Priority, Renderer};
+use std::ops::Range;
 
 impl Renderer {
-    /// Renders BG1 in Mode 6 on framebuffer row `y`.
-    pub fn render_scanline_mode6(&mut self, ppu: &PPU, y: usize) {
+    /// Renders BG1 in Mode 6 on pixels `x_range` of framebuffer row `y`.
+    pub fn render_scanline_mode6(&mut self, ppu: &PPU, y: usize, x_range: Range<usize>) {
         // Mode 6 order (front to back), between the sprites (OBJ0-OBJ3 = 3, 6, 9, 12):
         //   OBJ3 > BG1.1 > OBJ2 > OBJ1 > BG1.0 > OBJ0 > backdrop
         let bg = 0;
@@ -33,6 +34,7 @@ impl Renderer {
         self.render_bg_scanline(
             ppu,
             y,
+            x_range,
             &BgParams {
                 tilemap_base: ppu.regs.bg_tilemap_addr(bg),
                 tiledata_base: ppu.regs.bg_tiledata_addr(bg),
@@ -57,6 +59,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use crate::ppu::PPU;
+    use crate::rendering::renderer::Renderer;
     use crate::test_utils::{
         blue, enable, fb_half_line_pixel, fb_half_pixel, fb_pixel, fill_tilemap, green, red,
         render, rgb, set_color, set_tilemap_entry, setup_sprite_at_origin, write_scroll,
@@ -158,6 +161,27 @@ mod tests {
         assert_eq!(fb_half_pixel(&r, 1, 0), (0, 0, 0));
         assert_eq!(fb_half_pixel(&r, 2, 0), red());
         assert_eq!(fb_half_pixel(&r, 3, 0), (0, 0, 0));
+    }
+
+    // Each part of a line uses the values at the time it is drawn.
+    #[test]
+    fn test_mode6_mid_line_write() {
+        let mut ppu = make_ppu_mode6();
+        enable(&mut ppu, 0x01);
+        setup_bg1_tiles(&mut ppu, 0x0000);
+
+        let mut r = Renderer::new();
+        r.start_line(&ppu, 0);
+        r.render_until(&ppu, 0, 100);
+        set_color(&mut ppu, 1, 0x7C00);
+        r.render_until(&ppu, 0, 200);
+        ppu.write(0x2100, 0x80); // force blank
+        r.render_until(&ppu, 0, 256);
+
+        assert_eq!(fb_pixel(&r, 99, 0), red());
+        assert_eq!(fb_pixel(&r, 100, 0), blue());
+        assert_eq!(fb_pixel(&r, 199, 0), blue());
+        assert_eq!(fb_pixel(&r, 200, 0), (0, 0, 0));
     }
 
     // The left half-pixel is the sub screen, the right one the main screen.
