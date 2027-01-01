@@ -16,7 +16,7 @@ The default layout is designed for AZERTY keyboards: the SNES buttons sit on the
 | Start | `Enter` |
 | Select | `Right Shift` |
 
-At the moment the keys are made for an AZERTY keyboard layout but keybinds configuration will soon be available (<https://github.com/r-snes/r-snes/issues/120>).
+These keys are the defaults. The controls of both players and the shortcuts can be changed in the `[input.player1]`, `[input.player2]` and `[hotkeys]` sections of the configuration file.
 
 ## Gamepad
 

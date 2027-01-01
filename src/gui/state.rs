@@ -198,6 +198,9 @@ pub struct GuiState {
     pub notification: Option<Notification>,
 
     pub config_load: LoadedConfig,
+    /// Set when the configuration is reloaded, the SNES buttons must be
+    /// released, since the inputs holding them may have been bound to something else.
+    pub release_buttons: bool,
     pub config_ui: Option<super::widgets::config::ConfigUi>,
 }
 
@@ -235,6 +238,7 @@ impl GuiState {
     pub fn reload_config(&mut self) {
         let was_error = self.config_load.error.is_some();
         self.apply_config_load_result(self.config_load.reload());
+        self.release_buttons = true;
         let error_now = self.config_load.error.is_some();
 
         if was_error && error_now {
@@ -381,6 +385,15 @@ mod tests {
         assert!(state.close_all());
         assert!(state.save_state_picker.is_none());
         assert!(!state.close_all(), "nothing left to close");
+    }
+
+    #[test]
+    fn test_reloading_the_config_releases_the_buttons() {
+        let mut state = GuiState::new(LoadedConfig::default());
+        assert!(!state.release_buttons, "nothing is held at startup");
+
+        state.reload_config();
+        assert!(state.release_buttons);
     }
 
     #[test]
