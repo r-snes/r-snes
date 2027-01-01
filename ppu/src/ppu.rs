@@ -10,6 +10,7 @@ use crate::constants::*;
 use crate::oam::OAM;
 use crate::registers::PPURegisters;
 use crate::vram::VRAM;
+use common::snes_address::SnesAddress;
 use common::u16_split::U16Split;
 
 /// Timing event raised by `PPU::tick`.
@@ -69,6 +70,17 @@ impl Default for PPU {
 }
 
 impl PPU {
+    /// First PPU register ($2100), in banks $00-$3F and $80-$BF.
+    pub const FIRST_REGISTER: u16 = 0x2100;
+    /// Last PPU register ($213F), in banks $00-$3F and $80-$BF.
+    pub const LAST_REGISTER: u16 = 0x213F;
+
+    /// True if `addr` is a PPU register: $2100-$213F of banks $00-$3F and $80-$BF.
+    pub fn is_register(addr: SnesAddress) -> bool {
+        matches!(addr.bank, 0x00..=0x3F | 0x80..=0xBF)
+            && (Self::FIRST_REGISTER..=Self::LAST_REGISTER).contains(&addr.addr)
+    }
+
     /// Creates a PPU at the start of scanline 0 of frame 0.
     pub fn new() -> Self {
         Self {
@@ -479,6 +491,11 @@ impl PPU {
         dot as u16
     }
 
+    /// Number of pixels of the current line already output (0-256).
+    pub fn output_x(&self) -> usize {
+        (self.dot().saturating_sub(FIRST_PIXEL_DOT) as usize).min(SCREEN_WIDTH)
+    }
+
     /// Returns true if screen interlace is on (SETINI bit 0).
     pub fn interlace(&self) -> bool {
         self.regs.setini & 0x01 != 0
@@ -624,6 +641,7 @@ impl PPU {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common::snes_address::snes_addr;
 
     // (register address, getter into PPURegisters)
     type RegCase = (u16, fn(&PPURegisters) -> u8);
@@ -1315,6 +1333,43 @@ mod tests {
                     assert_eq!(ppu.dot(), dot - 1);
                 }
             }
+        }
+    }
+
+    // Pixel x is output at dot 22 + x: nothing before dot 23, the whole line from dot 278.
+    #[test]
+    fn test_output_x() {
+        let mut ppu = PPU::new();
+        for (dot, x) in [
+            (0, 0),
+            (22, 0),
+            (23, 1),
+            (122, 100),
+            (277, 255),
+            (278, 256),
+            (339, 256),
+        ] {
+            ppu.h_cycles = ppu.dot_start_cycle(dot);
+            assert_eq!(ppu.output_x(), x, "dot {dot}");
+        }
+    }
+
+    // $2100-$213F of banks $00-$3F and $80-$BF only.
+    #[test]
+    fn test_is_register() {
+        for (addr, expected) in [
+            (snes_addr!(0x00:0x2100), true),
+            (snes_addr!(0x00:0x213F), true),
+            (snes_addr!(0x3F:0x2118), true),
+            (snes_addr!(0x80:0x2100), true),
+            (snes_addr!(0xBF:0x213F), true),
+            (snes_addr!(0x00:0x20FF), false),
+            (snes_addr!(0x00:0x2140), false),
+            (snes_addr!(0x40:0x2100), false),
+            (snes_addr!(0x7E:0x2100), false),
+            (snes_addr!(0xC0:0x2100), false),
+        ] {
+            assert_eq!(PPU::is_register(addr), expected, "{addr:?}");
         }
     }
 
